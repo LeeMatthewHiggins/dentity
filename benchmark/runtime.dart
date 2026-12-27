@@ -26,8 +26,8 @@ class Position extends Component {
 class Velocity extends Component {
   Velocity(this.x, this.y);
 
-  final double x;
-  final double y;
+  double x;
+  double y;
 
   @override
   Velocity clone() => Velocity(x, y);
@@ -36,7 +36,16 @@ class Velocity extends Component {
   int compareTo(covariant Velocity other) => x.compareTo(other.x);
 }
 
+// Plug in lifecycle variants without importing newer batch APIs into the
+// common harness, which also runs against historical Dentity checkouts.
+abstract interface class Population {
+  Entity idAt(int slot);
+  void replace(int start, int end, int birth);
+}
+
 class Movement extends EntitySystem {
+  Population? populate(int count) => null;
+
   @override
   Set<Type> get filterTypes => {Position, Velocity};
   int visits = 0;
@@ -103,18 +112,25 @@ NumericWorkload prepareWorkload(int count, Movement motion,
 
   // The fixed marker has no velocity. It should never enter the system.
   final marker = world.createEntity([motion.position(-1, 0, 0)]);
-  final ids = List.generate(count, (i) => spawn(i, 0));
+  final population = motion.populate(count);
+  final ids =
+      population == null ? List.generate(count, (i) => spawn(i, 0)) : null;
+  Entity idAt(int slot) => population?.idAt(slot) ?? ids![slot];
   world.flushEntityQueues();
 
   void advance(int tick) {
     if (batch > 0) {
       final start = tick % 100 * batch;
-      for (int i = start; i < start + batch; i++) {
-        world.destroyEntity(ids[i]);
-      }
-      world.flushEntityQueues();
-      for (int i = start; i < start + batch; i++) {
-        ids[i] = spawn(i, tick + 1);
+      if (population != null) {
+        population.replace(start, start + batch, tick + 1);
+      } else {
+        for (int i = start; i < start + batch; i++) {
+          world.destroyEntity(ids![i]);
+        }
+        world.flushEntityQueues();
+        for (int i = start; i < start + batch; i++) {
+          ids![i] = spawn(i, tick + 1);
+        }
       }
     }
     world.process(delta: _step);
@@ -151,7 +167,7 @@ NumericWorkload prepareWorkload(int count, Movement motion,
     for (final entity in motion.view) {
       final (slot, x, y) = motion.readPosition(entity);
       if (seen[slot] ||
-          entity != ids[slot] ||
+          entity != idAt(slot) ||
           !matchesPosition(slot, x, y, ticks)) {
         throw StateError(
             'Duplicate ID or wrong position at $slot, tick $ticks');

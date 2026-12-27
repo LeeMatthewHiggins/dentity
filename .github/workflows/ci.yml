@@ -29,6 +29,9 @@ jobs:
           dart analyze benchmark/runtime.dart
           dart analyze benchmark/query.dart
           dart analyze benchmark/numeric.dart
+          dart analyze benchmark/lifecycle.dart
+          dart analyze benchmark/lifecycle_compare.dart
+          dart analyze benchmark/lifecycle_allocations.dart
           dart analyze benchmark/numeric_compare.dart
           dart analyze benchmark/mixed.dart
           dart analyze benchmark/compare.dart
@@ -36,6 +39,7 @@ jobs:
       - run: dart run example/dentity_example.dart
       - run: dart run example/safe_updates.dart
       - run: dart run example/packed_vectors.dart
+      - run: dart run example/reusable_batch.dart
 
   web:
     name: Dart stable (JavaScript on Node)
@@ -84,12 +88,15 @@ jobs:
         with:
           sdk: stable
       - run: dart pub get
-      - name: Verify all three movement paths with 100 movers
+      - name: Verify movement and replacement paths with 100 movers
         run: |
           dart run benchmark/runtime.dart --smoke > "$RUNNER_TEMP/runtime.jsonl"
           dart run benchmark/query.dart --smoke > "$RUNNER_TEMP/query.jsonl"
           dart run benchmark/numeric.dart --smoke > "$RUNNER_TEMP/numeric.jsonl"
-          for file in "$RUNNER_TEMP"/{runtime,query,numeric}.jsonl; do
+          dart run benchmark/lifecycle.dart --reuse --smoke > "$RUNNER_TEMP/reuse.jsonl"
+          dart run benchmark/lifecycle.dart --batch --smoke > "$RUNNER_TEMP/batch.jsonl"
+          dart run -Dobjects=true benchmark/lifecycle.dart --batch --smoke > "$RUNNER_TEMP/objects.jsonl"
+          for file in "$RUNNER_TEMP"/{runtime,query,numeric,reuse,batch,objects}.jsonl; do
             jq -es '
               map(.mode) == ["movement", "statistics", "churn"] and
               map(.checksum) == [6171503130, 6171503130, 45284785940] and
@@ -104,6 +111,9 @@ jobs:
             ${{ runner.temp }}/runtime.jsonl
             ${{ runner.temp }}/query.jsonl
             ${{ runner.temp }}/numeric.jsonl
+            ${{ runner.temp }}/reuse.jsonl
+            ${{ runner.temp }}/batch.jsonl
+            ${{ runner.temp }}/objects.jsonl
           if-no-files-found: warn
           retention-days: 7
       - run: dart doc --output "$RUNNER_TEMP/api"

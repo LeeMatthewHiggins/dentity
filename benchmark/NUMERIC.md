@@ -168,7 +168,7 @@ The [build script](build_numeric.sh) creates temporary trees for the baseline,
 packed-only and replacement-only controls. Your checkout stays in place.
 To measure allocation traffic in the same builds, follow
 [the VM instructions](ALLOCATIONS.md) in `$out/baseline-src`,
-`$out/packed-src`, `$out/queues-src` or the current checkout.
+`$out/packed-src`, `$out/queues-src` or `$out/release-src`.
 
 The [runner](numeric_compare.dart) executes every variant in forward and
 reverse order, including reversing the workloads. Each case starts fresh

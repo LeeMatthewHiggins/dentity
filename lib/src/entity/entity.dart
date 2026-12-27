@@ -13,6 +13,36 @@ abstract class EntityManagerListener {
   );
 }
 
+// Use a concrete type for the pending table. Storing a record here made
+// each checked list write expensive in native AOT builds.
+final class _Spawn {
+  _Spawn(this.components, [this._layout]);
+  final List<Component> components;
+  _SpawnLayout? _layout;
+  _SpawnLayout get layout => _layout!;
+}
+
+// Column order follows the input, including repeated types. A reusable row
+// keeps this binding even if a different prefab is queued in between.
+final class _SpawnLayout {
+  _SpawnLayout(this.mask, this.types, this.columns);
+  final Archetype mask;
+  final List<Type> types;
+  final List<SparseList<Component>>? columns;
+
+  // Contiguous column capacity never shrinks. A smaller recycled ID can
+  // reuse this exact layout's successful preflight.
+  int validatedThrough = -1;
+
+  bool matches(List<Component> row) {
+    if (row.length != types.length) return false;
+    for (var i = 0; i < types.length; i++) {
+      if (row[i].runtimeType != types[i]) return false;
+    }
+    return true;
+  }
+}
+
 class EntityManager implements EntityManagerListener {
   // Weak keys keep the ownership check local to construction without
   // retaining old scenes or adding a public setter to ComponentManager.
@@ -50,7 +80,8 @@ class EntityManager implements EntityManagerListener {
   // A pending slot isn't in a live archetype yet, so its existing links
   // can keep creation order and support cancellation in constant time.
   late final _creationQueue = _Bucket(this, Object());
-  final _pending = <(Archetype, List<Component>)?>[];
+  List<_BatchSlot?>? _batchSlots;
+  final _pending = <_Spawn?>[];
   final List<void Function()> _edits = [];
   bool _writingColumns = false;
   late final bool _defaultStorage =
@@ -160,28 +191,18 @@ class EntityManager implements EntityManagerListener {
     }
   }
 
-  // Spawning a batch of the same prefab only needs one BigInt mask.
-  List<Type> _lastTypes = const [];
-  Archetype? _lastMask;
-  // Built-in column capacity never shrinks. Recycled slots at or below this
-  // index have already passed preflight for this exact list of types.
-  int _validatedThrough = -1;
+  _SpawnLayout? _lastLayout;
 
-  Archetype _spawnMask(List<Component> components) {
-    final mask = _lastMask;
-    if (mask != null && components.length == _lastTypes.length) {
-      var i = 0;
-      while (
-          i < components.length && components[i].runtimeType == _lastTypes[i]) {
-        i++;
-      }
-      if (i == components.length) return mask;
-    }
+  _SpawnLayout _layoutFor(List<Component> components) {
+    final last = _lastLayout;
+    if (last != null && last.matches(components)) return last;
     final types = [for (final component in components) component.runtimeType];
-    final next = _archetypeManager.getArchetype(types);
-    _lastTypes = types;
-    _validatedThrough = -1;
-    return _lastMask = next;
+    final mask = _archetypeManager.getArchetype(types);
+    final columns = _defaultStorage &&
+            _archetypeManager.runtimeType == ArchetypeManagerBigInt
+        ? [for (final type in types) _componentManager._componentArrays[type]!]
+        : null;
+    return _lastLayout = _SpawnLayout(mask, types, columns);
   }
 
   /// Snapshot the iterable once. The component instances are retained.
@@ -189,18 +210,28 @@ class EntityManager implements EntityManagerListener {
     _checkHealthy();
     final list = List<Component>.of(components, growable: false);
     _checkHealthy();
-    // A custom capacity check can call back into the world while the chosen
-    // ID is still free. Block nested reservations until this one is queued.
+    return _reserve(_Spawn(list));
+  }
+
+  // A custom capacity check can call back into the world while the chosen
+  // ID is still free. Block nested reservations until this one is queued.
+  Entity _reserve(_Spawn spawn) {
     _writingColumns = true;
     try {
-      return _reserve(list);
+      spawn._layout ??= _layoutFor(spawn.components);
+      final id = _allocate(spawn);
+      _pending[id] = spawn;
+      _creationQueue.add(id);
+      _entityStats?.updateCreationQueueSize(_creationQueue.length);
+      return id;
     } finally {
       _writingColumns = false;
     }
   }
 
-  Entity _reserve(List<Component> list) {
-    final archetype = _spawnMask(list);
+  Entity _allocate(_Spawn spawn) {
+    final layout = spawn.layout;
+    final archetype = layout.mask;
     final preferred = identical(_lastFreedMask, archetype)
         ? _lastBin
         : _recycleBin[archetype];
@@ -210,11 +241,11 @@ class EntityManager implements EntityManagerListener {
       bin = preferred;
       entity = preferred.first;
     } else {
-      (bin, entity) = _findFreeSlot(list);
+      (bin, entity) = _findFreeSlot(spawn.components);
     }
-    if (!_defaultStorage || entity > _validatedThrough) {
-      _componentManager.validateComponents(entity, list);
-      _validatedThrough = entity;
+    if (!_defaultStorage || entity > layout.validatedThrough) {
+      _componentManager.validateComponents(entity, spawn.components);
+      layout.validatedThrough = entity;
     }
     if (bin != null) {
       if (entity == bin.first) {
@@ -227,9 +258,6 @@ class EntityManager implements EntityManagerListener {
     } else {
       _appendSlot(entity);
     }
-    _pending[entity] = (archetype, list);
-    _creationQueue.add(entity);
-    _entityStats?.updateCreationQueueSize(_creationQueue.length);
     return entity;
   }
 
@@ -301,16 +329,31 @@ class EntityManager implements EntityManagerListener {
     }
   }
 
+  void _writeSpawn(Entity id, _Spawn spawn) {
+    final columns = spawn.layout.columns;
+    if (columns == null || _componentManager._observers.isNotEmpty) {
+      return _mutateColumns(id, add: spawn.components);
+    }
+    _writingColumns = true;
+    try {
+      for (var i = 0; i < columns.length; i++) {
+        columns[i][id] = spawn.components[i];
+      }
+    } finally {
+      _writingColumns = false;
+    }
+  }
+
   // Snapshot only the count. Listeners may edit a later spawn's components
   // or append new requests, but nested drains cannot unlink a queued slot.
   void _commitCreations(int count) {
     for (var i = 0; i < count; i++) {
       final entity = _creationQueue._first;
-      final (archetype, components) = _pending[entity]!;
-      _mutateColumns(entity, add: components);
+      final spawn = _pending[entity]!;
+      _writeSpawn(entity, spawn);
       _creationQueue.remove(entity);
       _pending[entity] = null;
-      _updateEntityArchetype(entity, archetype);
+      _updateEntityArchetype(entity, spawn.layout.mask);
       _entityStats?.incrementCreated();
       onEntityCreated(entity);
     }
@@ -321,7 +364,7 @@ class EntityManager implements EntityManagerListener {
     _checkHealthy();
     _requireEntity(entity);
     final components =
-        _pending[entity]?.$2 ?? _componentManager.getComponents(entity);
+        _pending[entity]?.components ?? _componentManager.getComponents(entity);
     return createEntity(components.map((c) => c.clone()));
   }
 
@@ -359,7 +402,7 @@ class EntityManager implements EntityManagerListener {
           _creationQueue.remove(entity);
           _pending[entity] = null;
           // Created and destroyed inside a system before its first drain.
-          _recycle(entity, pending.$1);
+          _recycle(entity, pending.layout.mask);
         } else {
           onEntityWillDestroy(entity);
           final bucket = _bucketById[entity]!;
@@ -408,6 +451,11 @@ class EntityManager implements EntityManagerListener {
   }
 
   void _recycle(Entity entity, Archetype archetype) {
+    final slots = _batchSlots;
+    if (slots != null && entity < slots.length) {
+      slots[entity]?.id = null;
+      slots[entity] = null;
+    }
     final refs = _refs;
     if (refs != null && entity < refs.length) refs[entity] = null;
     final bin = identical(_lastFreedMask, archetype)
@@ -432,6 +480,12 @@ class EntityManager implements EntityManagerListener {
     }
   }
 
+  // A pending edit replaces only this spawn, never its batch template.
+  void _replacePending(Entity id, Iterable<Component> components) {
+    final values = components.toList(growable: false);
+    _pending[id] = _Spawn(values, _layoutFor(values));
+  }
+
   /// Add or replace components while preserving all unrelated types.
   void addComponents(Entity entity, Iterable<Component> components) {
     _checkHealthy();
@@ -451,13 +505,10 @@ class EntityManager implements EntityManagerListener {
     final pending = _pending[entity];
     if (pending != null) {
       final merged = {
-        for (final c in pending.$2) c.runtimeType: c,
+        for (final c in pending.components) c.runtimeType: c,
         for (final c in list) c.runtimeType: c,
       };
-      _pending[entity] = (
-        _archetypeManager.getArchetype(merged.keys),
-        merged.values.toList(growable: false),
-      );
+      _replacePending(entity, merged.values);
       return;
     }
     void apply() {
@@ -486,13 +537,8 @@ class EntityManager implements EntityManagerListener {
     final removed = _archetypeManager.getArchetype(types);
     final pending = _pending[entity];
     if (pending != null) {
-      final remaining = pending.$2
-          .where((c) => !types.contains(c.runtimeType))
-          .toList(growable: false);
-      _pending[entity] = (
-        _archetypeManager.getArchetype(remaining.map((c) => c.runtimeType)),
-        remaining,
-      );
+      _replacePending(entity,
+          pending.components.where((c) => !types.contains(c.runtimeType)));
       return;
     }
     void apply() {

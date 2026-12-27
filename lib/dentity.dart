@@ -7,6 +7,9 @@
 /// For bulk 2D motion, register two [Vector2Component] types with
 /// [PackedVector2List] and bind a [PackedQuery2] once per system.
 ///
+/// Use [BatchOnWorld.entityBatch] to reuse a fixed pool of component rows.
+/// Wait for deletion to commit before resetting a row for its next lifetime.
+///
 /// Capture [World.ref] before scheduling a delayed callback. Use
 /// [VersionedWorldCodec] when entities in a save refer to each other.
 library;

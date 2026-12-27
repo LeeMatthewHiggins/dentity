@@ -39,6 +39,37 @@ null and mutation methods throw `StateError`. The same rules apply when a
 callback supplies a different world. Capturing an unknown ID throws
 `ArgumentError`.
 
+## Reusable rows
+
+`world.entityBatch(rows)` reads the outer iterable and each component
+list once. The batch belongs to that world. It can mix component types.
+Give each row its own mutable instances. The batch keeps them for as
+long as you retain it. A packed vector may occupy only one slot at a time.
+
+- `batch.spawn()` reserves every row. Pass `start` and `end` to select a
+  half-open range. For example, `spawn(start: 4, end: 7)` reserves rows
+  4, 5 and 6. Read the reserved integer ID with `batch[4]`. As with
+  ordinary spawns, queries see the entity only after the creation drain.
+- `batch.destroy()` accepts the same range. Idle rows are skipped and
+  repeated requests are harmless. A row stays busy until cancellation or
+  deletion commits, including during the removal callback. Destroying the
+  entity through its ID or reference releases the row too.
+- `batch.componentsAt(i)` returns the original unmodifiable list. Reset
+  fields on those objects when `batch[i] == null`. The next spawn restores
+  the original membership. Adding or removing components during a lifetime
+  leaves the template unchanged. Cloning still copies the current entity.
+- Invalid ranges fail before any command runs. If a row is already busy or
+  a fixed store cannot accept a spawn, earlier successful reservations stay
+  queued. Inspect the IDs before retrying. A failure during a system or
+  queue drain still fails the world.
+- Batch requests use the ordinary queues and callbacks. A creation listener
+  may enqueue another range for the next drain. Each lifetime gets its own
+  reference on demand, even if it reuses an integer ID and all its objects.
+
+Use a pool when you expect repeated turnover. Ordinary spawns avoid
+holding unused component rows between bursts. See the
+[projectile example](../example/reusable_batch.dart).
+
 ## What a reader sees
 
 A step first commits pending creations. Systems then run synchronously in

@@ -20,7 +20,7 @@ final class _Speed extends Vector2Component {
   _Speed clone() => _Speed(x, y);
 }
 
-class _PackedMotion extends runtime.Movement {
+class PackedMotion extends runtime.Movement {
   @override
   Set<Type> get filterTypes => {_Point, _Speed};
 
@@ -31,10 +31,10 @@ class _PackedMotion extends runtime.Movement {
       };
 
   @override
-  _Point position(int slot, double x, double y) => _Point(slot, x, y);
+  Component position(int slot, double x, double y) => _Point(slot, x, y);
 
   @override
-  _Speed velocity(double x, double y) => _Speed(x, y);
+  Component velocity(double x, double y) => _Speed(x, y);
 
   @override
   (int, double, double) readPosition(Entity id) {
@@ -52,7 +52,7 @@ class _PackedMotion extends runtime.Movement {
 }
 
 // Control for the cost of storage alone, using the ordinary ordered query.
-class _FieldMotion extends _PackedMotion {
+class _FieldMotion extends PackedMotion {
   late final _fields = world.query2<_Point, _Speed>();
 
   @override
@@ -67,7 +67,7 @@ class _FieldMotion extends _PackedMotion {
 }
 
 runtime.Movement Function() _movement(String method) => switch (method) {
-      'packed' => _PackedMotion.new,
+      'packed' => PackedMotion.new,
       'packedFields' => _FieldMotion.new,
       _ => throw ArgumentError.value(method, 'method'),
     };
