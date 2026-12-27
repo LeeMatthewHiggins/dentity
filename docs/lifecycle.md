@@ -122,8 +122,51 @@ outside a boundary.
 
 `committedView`, `column<T>()`, `getComponent` and reads of an existing
 view never trigger a flush. For compatibility, creating or retrieving a
-view with `viewForTypes`, `view` or `query2` normally drains creations when
+view with `viewForTypes`, `view`, a typed query, a group or `packedQuery2` normally drains creations when
 the world is idle. Pass `autoFlush: false` to suppress it.
+
+## Queries, groups and change tracking
+
+Bind once per world. `query2` through `query6` supply the ID, then the
+required components in type argument order. `exclude: {Frozen, Hidden}`
+rejects either tag. Unknown or contradictory types throw before a flush.
+The filter snapshots exclusions. A newly created archetype can still match
+on the next traversal. `committedView` and `viewForTypes` accept the same
+filter. For a packed pair, exclusions switch to filtered iteration.
+
+Use `group2` through `group6` for computations that can run in any order.
+The first visit builds dense ID and component reference lists per matching
+archetype. Overlapping groups share columns. Each active world with dense
+rows also keeps one 32-bit reverse index per reserved entity slot. The
+component objects and their public ID-indexed storage stay in place.
+Removal fills a gap with the last row. The group's `entities` view keeps
+ordinary view order, so never zip it with callback results by index.
+Custom managers or custom storage fall back to ordinary iteration. Between
+steps, call `world.releaseGroupStorage()` outside any traversal to free
+these caches. Existing groups rebuild them on demand.
+
+[Run the damage example](../example/damage.dart) for a complete update.
+Create a separate `world.trackChanges<T>()` for each consumer. Set
+`includeExisting: true` to seed the first refresh with committed values.
+The tracker coalesces edits to the same lifetime until `drain()`. Reads
+during rendering do not consume another consumer's changes.
+
+| Operation | When the tracker records it |
+| --- | --- |
+| Add, replace or remove a component | When the storage change commits. |
+| Delete an entity | On committed removal. A cancelled pending spawn emits nothing. |
+| `world.patch<T>(id, update)` | Before the synchronous callback, even if it later throws. |
+| Direct field assignment | Call `world.markChanged<T>(id)` yourself after editing. |
+| `packedQuery2<T, V>().addScaled(dt)` | Each visited target is marked. Tracking the destination uses a per-entity loop, which costs more than the untracked vector path. |
+
+Drain after the simulation step. The returned `EntityRef` values are in
+first-touch order. Read each with `ref.read<T>(world)` to get the current
+value. A missing component or expired lifetime yields null, so remove its
+cached sprite. A new occupant of the same ID has a different reference.
+Writes made while consuming a drain wait for the next one. Drain regularly
+to bound memory and `dispose()` the tracker when the consumer leaves.
+A custom component manager must forward lifecycle notifications to `super`.
+Recreate trackers with the world after a failed update.
 
 ## If a callback throws
 

@@ -128,8 +128,9 @@ final class PackedVector2List<T extends Vector2Component>
 /// The bulk operation is independent per entity and has no user callbacks.
 final class PackedQuery2<A extends Vector2Component,
     B extends Vector2Component> {
-  PackedQuery2._(this.entities, this._target, this._source)
-      : _useMasks = entities.runtimeType == EntityView &&
+  PackedQuery2._(this.entities, this._target, this._source, bool filtered)
+      : _useMasks = !filtered &&
+            entities.runtimeType == EntityView &&
             entities._entityManager.runtimeType == EntityManager &&
             entities._entityManager._archetypeManager.runtimeType ==
                 ArchetypeManagerBigInt;
@@ -153,8 +154,10 @@ final class PackedQuery2<A extends Vector2Component,
   // Custom managers can narrow the set of matches beyond slot occupancy.
   int _addMatching(Float64x2 factor) {
     var visits = 0;
+    final manager = entities._entityManager._componentManager;
     for (final id in entities) {
       _target._vectors[id] += _source._vectors[id] * factor;
+      manager._signal(id, A);
       visits++;
     }
     return visits;
@@ -165,7 +168,10 @@ final class PackedQuery2<A extends Vector2Component,
   int addScaled(double scale) {
     entities._entityManager._checkHealthy();
     final factor = Float64x2.splat(scale);
-    if (!_useMasks) return _addMatching(factor);
+    final storage = entities._entityManager._componentManager;
+    if (!_useMasks || (storage._observers.isNotEmpty && storage._tracks(A))) {
+      return _addMatching(factor);
+    }
     final left = _target._occupiedWords;
     final right = _source._occupiedWords;
     final count = left.length < right.length ? left.length : right.length;
@@ -204,13 +210,18 @@ extension PackedVectorsOnWorld on World {
 
   /// Bind two [PackedVector2List] stores for bulk updates. The first type
   /// is the destination. As with `world.query2`, pass `autoFlush: false`
-  /// to read committed state only.
+  /// to read committed state only. With [exclude], use the filtered view
+  /// instead of the two-column occupancy mask.
   PackedQuery2<A, B>
       packedQuery2<A extends Vector2Component, B extends Vector2Component>(
-          {bool autoFlush = true}) {
+          {Set<Type> exclude = const {}, bool autoFlush = true}) {
     final target = _packed<A>();
     final source = _packed<B>();
+    final filtered = exclude.isNotEmpty;
     return PackedQuery2._(
-        viewForTypes({A, B}, autoFlush: autoFlush), target, source);
+        viewForTypes({A, B}, exclude: exclude, autoFlush: autoFlush),
+        target,
+        source,
+        filtered);
   }
 }

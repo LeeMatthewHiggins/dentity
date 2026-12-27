@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Build out of tree. Pass an existing directory for an offline rebuild.
 set -euo pipefail
+target=${2:-runtime}
+if [[ "$target" != runtime && "$target" != queries ]]; then
+  echo "Usage: build.sh OUT [runtime|queries]" >&2
+  exit 2
+fi
 out=${1:-$(mktemp -d)}
 mkdir -p "$out/entt"
 out=$(cd "$out" && pwd)
@@ -13,5 +18,5 @@ if [[ ! -f "$header" ]]; then
 fi
 printf '%s  %s\n' "$sha" "$header" | shasum -a 256 --check >&2
 clang++ -std=c++20 -O3 -DNDEBUG -ffp-contract=off -Wall -Wextra \
-  -I "$out" "$(dirname "$0")/runtime.cpp" -o "$out/runtime"
-printf '%s\n' "$out/runtime"
+  -I "$out" "$(dirname "$0")/$target.cpp" -o "$out/$target"
+printf '%s\n' "$out/$target"

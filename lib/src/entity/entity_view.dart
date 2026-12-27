@@ -1,11 +1,25 @@
 part of '../world/world.dart';
 
-/// A live, cached query for an inclusive set of component types.
+/// A live, cached query for required and optionally excluded component types.
 class EntityView extends Iterable<Entity> {
   final EntityManager _entityManager;
   final Archetype archetype;
 
   EntityView(this._entityManager, this.archetype);
+
+  EntityView._filtered(EntityView base, List<Archetype> rejected)
+      : _entityManager = base._entityManager,
+        archetype = base.archetype {
+    final rows = _MatchingEntities(_entityManager, archetype, rejected);
+    // A custom manager may narrow its own iterator, e.g. to visible objects.
+    _source =
+        base.runtimeType == EntityView && base._entities is _MatchingEntities
+            ? rows
+            : base.where((id) {
+                final mask = _entityManager.getArchetype(id);
+                return mask != null && rows.matches(mask);
+              });
+  }
 
   factory EntityView.fromTypes(
     EntityManager entityManager,
@@ -16,8 +30,13 @@ class EntityView extends Iterable<Entity> {
     return EntityView(entityManager, archetype);
   }
 
-  late final Iterable<Entity> _entities =
-      _entityManager.getEntitiesMatching(archetype);
+  Iterable<Entity>? _source;
+  Iterable<Entity> get _entities =>
+      _source ??= _entityManager.getEntitiesMatching(archetype);
+
+  // A subclass may implement a narrower iterator than its underlying view.
+  Iterable<Entity> get _queryRows =>
+      runtimeType == EntityView ? _entities : this;
 
   /// Legacy access to live storage. Do not mutate it directly.
   @Deprecated('Use getComponent or World.query2 instead')
@@ -45,9 +64,7 @@ class EntityView extends Iterable<Entity> {
       return _entities.contains(element);
     }
     final current = _entityManager.getArchetype(element);
-    return current != null &&
-        _entityManager.componentManager.archetypeManager
-            .isSubtype(current, archetype);
+    return current != null && (_entities as _MatchingEntities).matches(current);
   }
 }
 

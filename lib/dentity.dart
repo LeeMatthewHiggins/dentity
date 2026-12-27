@@ -2,7 +2,9 @@
 ///
 /// Start with [World.create] or register individual stores in [WorldBuilder].
 /// Run [World.process] from your simulation clock. Keep an [EntityView] for
-/// live IDs and a [Query2] for frequent two-component updates.
+/// live IDs or bind [Query2] through [Query6] for typed callbacks. Use
+/// [Group2] through [Group6] when traversal order is unimportant.
+/// [ChangesOnWorld.trackChanges] collects changed lifetimes per consumer.
 ///
 /// For bulk 2D motion, register two [Vector2Component] types with
 /// [PackedVector2List] and bind a [PackedQuery2] once per system.

@@ -129,6 +129,8 @@ class EntityManager implements EntityManagerListener {
   EntityStats? _entityStats;
   ArchetypeStats? _archetypeStats;
   final Map<Archetype, EntityView> _viewCache = {};
+  final _filteredViews = <(Archetype, Archetype), EntityView>{};
+  Int32List? _denseOffsets;
 
   /// Number of live entities. Pending creations are excluded.
   int get entityCount => _live;
@@ -512,9 +514,10 @@ class EntityManager implements EntityManagerListener {
       return;
     }
     void apply() {
-      final current = _bucketById[entity]!.mask;
+      final bucket = _bucketById[entity]!;
+      final current = bucket.mask;
       final next = _archetypeManager is ArchetypeManagerBigInt
-          ? (current as BigInt) | (added as BigInt)
+          ? bucket.withAdded(added as BigInt)
           : _archetypeManager.getArchetype({
               ..._archetypeManager.getComponentTypes(current),
               ...types,
@@ -542,9 +545,10 @@ class EntityManager implements EntityManagerListener {
       return;
     }
     void apply() {
-      final current = _bucketById[entity]!.mask;
+      final bucket = _bucketById[entity]!;
+      final current = bucket.mask;
       final next = _archetypeManager is ArchetypeManagerBigInt
-          ? (current as BigInt) & ~(removed as BigInt)
+          ? bucket.without(removed as BigInt)
           : _archetypeManager.getArchetype(_archetypeManager
               .getComponentTypes(current)
               .where((type) => !types.contains(type)));
@@ -578,9 +582,10 @@ class EntityManager implements EntityManagerListener {
 
   void clearViewCache() {
     _viewCache.clear();
+    _filteredViews.clear();
   }
 
-  int get viewCacheSize => _viewCache.length;
+  int get viewCacheSize => _viewCache.length + _filteredViews.length;
 
   _Bucket _newBucket(Archetype mask) {
     final bucket = _Bucket(this, mask);
@@ -590,7 +595,10 @@ class EntityManager implements EntityManagerListener {
 
   void _updateEntityArchetype(Entity entity, Archetype newArchetype) {
     final previous = _bucketById[entity];
-    if (previous?.mask == newArchetype) return;
+    if (previous?.mask == newArchetype) {
+      previous?._dense?.refresh(entity);
+      return;
+    }
     final last = _lastBucket;
     final bucket = last != null && identical(last.mask, newArchetype)
         ? last
@@ -655,6 +663,23 @@ final class _Bucket extends Iterable<Entity> {
   int _last = -1;
   int _size = 0;
   int _revision = 0;
+  _DenseRows? _dense;
+
+  // Repeated tag changes usually toggle between the same two buckets.
+  // Cache one transition in each direction, with bounded space per bucket.
+  BigInt? _added, _removed, _union, _difference;
+
+  BigInt withAdded(BigInt added) {
+    if (identical(added, _added)) return _union!;
+    _added = added;
+    return _union = (mask as BigInt) | added;
+  }
+
+  BigInt without(BigInt removed) {
+    if (identical(removed, _removed)) return _difference!;
+    _removed = removed;
+    return _difference = (mask as BigInt) & ~removed;
+  }
 
   @override
   int get length => _size;
@@ -673,6 +698,7 @@ final class _Bucket extends Iterable<Entity> {
     _last = id;
     _size++;
     _revision++;
+    _dense?.add(id);
   }
 
   void remove(Entity id) {
@@ -690,6 +716,7 @@ final class _Bucket extends Iterable<Entity> {
     }
     _size--;
     _revision++;
+    _dense?.remove(id);
   }
 
   @override
@@ -718,7 +745,20 @@ final class _BucketIterator implements Iterator<Entity> {
 /// Buckets keep their identity even when empty. A view needs a new
 /// matching list only when an entirely new archetype first appears.
 class _MatchingEntities extends Iterable<Entity> {
-  _MatchingEntities(this.manager, this.filter);
+  _MatchingEntities(this.manager, this.filter, [this.rejected = const []]);
+
+  bool get canGroup =>
+      manager.runtimeType == EntityManager && manager._defaultStorage;
+
+  final List<Archetype> rejected;
+  bool matches(Archetype mask) {
+    final masks = manager._archetypeManager;
+    if (!masks.isSubtype(mask, filter)) return false;
+    for (final type in rejected) {
+      if (masks.isSubtype(mask, type)) return false;
+    }
+    return true;
+  }
 
   final EntityManager manager;
   final Archetype filter;
@@ -729,7 +769,7 @@ class _MatchingEntities extends Iterable<Entity> {
     final buckets = manager._buckets;
     while (_bucketCount < buckets.length) {
       final ids = buckets[_bucketCount++];
-      if (manager._archetypeManager.isSubtype(ids.mask, filter)) {
+      if (matches(ids.mask)) {
         _matches.add(ids);
       }
     }

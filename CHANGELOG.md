@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Add ordered `query3` through `query6` and an `exclude` filter on world views, typed queries and packed pairs. Existing `query2` calls keep their order and flush behavior.
+- Add optional `group2` through `group6` for aligned component references. Group callbacks may visit entities in a different order after removal.
+- Add `trackChanges`, `markChanged` and `patch` for incremental rendering. See `example/damage.dart` and the query benchmarks.
+
 - Add `World.entityBatch` to queue ranges of entities and reuse their component objects after deletion. Each row tracks its current ID and releases it on cancellation or removal.
 - Cache component columns for repeated layouts and reduce queue overhead for ordinary spawns. Retain the existing callbacks, ordering and entity reference rules.
 - Add a projectile example and a lifecycle benchmark covering Dentity 2.0.0, manual reuse, batches and EnTT.

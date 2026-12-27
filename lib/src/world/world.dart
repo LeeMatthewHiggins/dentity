@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../archetype/archetype.dart';
 import '../archetype/archetype_manager_big_int.dart';
 import '../sparse_list/contiguous_sparse_list.dart';
+import '../sparse_list/simple_sparse_list.dart';
 import '../sparse_list/sparse_list.dart';
 import '../stats/stats.dart';
 
@@ -15,6 +16,9 @@ part '../entity/entity_view.dart';
 part '../entity/entity_ref.dart';
 part '../system.dart';
 part 'world_builder.dart';
+part 'changes.dart';
+part 'dense_rows.dart';
+part 'queries.g.dart';
 
 /// An ordered simulation. Call [process] once per simulation step.
 class World {
@@ -220,57 +224,37 @@ extension EntityViewOnWorld on World {
   }
 
   /// Read committed membership without running callbacks or applying spawns.
-  EntityView committedView(Set<Type> types) =>
-      viewForTypes(types, autoFlush: false);
+  EntityView committedView(Set<Type> types, {Set<Type> exclude = const {}}) =>
+      viewForTypes(types, exclude: exclude, autoFlush: false);
 
-  EntityView viewForTypes(Set<Type> types, {bool autoFlush = true}) =>
-      view(_componentManager.archetypeManager.getArchetype(types),
-          autoFlush: autoFlush);
+  /// Require all [types] and reject an entity with any type in [exclude].
+  /// Exclusions are copied at binding. A type cannot be required and excluded.
+  /// Outside a step, the default commits pending creations before returning.
+  EntityView viewForTypes(Set<Type> types,
+      {Set<Type> exclude = const {}, bool autoFlush = true}) {
+    final masks = _componentManager.archetypeManager;
+    final required = masks.getArchetype(types);
+    if (exclude.isEmpty) return view(required, autoFlush: autoFlush);
+    if (exclude.any(types.contains)) {
+      throw ArgumentError('A required component cannot be excluded');
+    }
+    // A creation callback can mutate the caller's set during the flush.
+    final omitted = exclude.toList(growable: false);
+    final rejected = masks.getArchetype(omitted);
+    final base = view(required, autoFlush: autoFlush);
+    return _entityManager._filteredViews.putIfAbsent(
+        (required, rejected),
+        () => EntityView._filtered(base, [
+              for (final type in omitted) masks.getArchetype([type]),
+            ]));
+  }
 
-  /// Bind two component columns once and reuse the query across frames.
+  /// Bind two required columns in view order. Skip entities with any type
+  /// in [exclude]. Use a system or [World.edit] for membership changes.
   Query2<A, B> query2<A extends Component, B extends Component>(
-      {bool autoFlush = true}) {
-    final view = viewForTypes({A, B}, autoFlush: autoFlush);
+      {Set<Type> exclude = const {}, bool autoFlush = true}) {
+    final view = viewForTypes({A, B}, exclude: exclude, autoFlush: autoFlush);
     return Query2._(view, _componentManager.getComponentArray(A)!,
         _componentManager.getComponentArray(B)!);
-  }
-}
-
-/// Iterates only live entities with both components. The query holds the
-/// storage columns, never per-entity references, so ID reuse is safe.
-/// As with [EntityView], change membership during a system or after iteration.
-class Query2<A extends Component, B extends Component> {
-  final EntityView entities;
-  final SparseList<Component> _a;
-  final SparseList<Component> _b;
-
-  Query2._(this.entities, this._a, this._b);
-
-  @pragma('vm:prefer-inline')
-  void forEach(void Function(Entity entity, A a, B b) visit) {
-    final a = _a;
-    final b = _b;
-    final ids = entities._entities;
-    if (ids is _MatchingEntities) {
-      // Typed stores establish the element types once for the entire loop.
-      // World.create and custom stores can use the checked fallback below.
-      if (a is ContiguousSparseList<A> && b is ContiguousSparseList<B>) {
-        for (final bucket in ids._buckets) {
-          for (final id in bucket) {
-            visit(id, a[id]!, b[id]!);
-          }
-        }
-        return;
-      }
-      for (final bucket in ids._buckets) {
-        for (final id in bucket) {
-          visit(id, a[id] as A, b[id] as B);
-        }
-      }
-    } else {
-      for (final id in ids) {
-        visit(id, a[id] as A, b[id] as B);
-      }
-    }
   }
 }

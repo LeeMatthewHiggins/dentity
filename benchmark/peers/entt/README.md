@@ -35,3 +35,11 @@ For the same mode and mover count, compare `visits` and `checksum` with Dentity
 before comparing timings. Percentiles use nearest rank. `over120Hz` counts
 simulation steps exceeding 1/120 second. Rendering and input are outside this
 test. The results include differences in language, compiler and memory layout.
+
+## Damage and filtering
+
+Use `bash benchmark/peers/entt/build.sh "$out" queries` to compile the
+second workload. Run `"$out/queries" view --smoke` and
+`"$out/queries" group --smoke` for the 100-ship checks. The full
+[query comparison](../../QUERIES.md) pairs the native runs with Dart
+and validates positions in the result matrix, visit counts and checksums.
