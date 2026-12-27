@@ -1,3 +1,14 @@
+## Unreleased
+
+- Added `World.create` for a default contiguous world and `query2<A, B>()` for repeated typed updates. Existing constructors remain available.
+- Preserved unrelated components during membership changes. Systems now commit structural edits at system boundaries. Fixed pending edits, clone and prefab snapshots, listener queue changes and deletion in worlds without systems.
+- Made unregistered query types fail explicitly and missing optional systems return null. Rejected nested steps and mismatched world managers. Reject sharing a component manager across entity managers or an entity manager across worlds.
+- Indexed live IDs and linked occupied storage slots in insertion order. Fixed sparse-list growth and nullable values. Added native movement and churn benchmarks with result checks.
+- Reuse free IDs across archetypes when possible. Changing an entity's component types before deletion no longer strands slots in fixed-capacity worlds.
+- Validated JSON tags and decoded world records before queueing creations. Snapshot codec registrations and reject ambiguous matches and incorrectly typed results. Components without a serializer remain transient.
+- Preserved live gauges on statistics reset and counted matching entities for filtered systems. Corrected the Flutter benchmark timings to include queued work where appropriate.
+- Moved Mockito to development dependencies and added a runnable movement and JSON example.
+
 ## 1.9.1
 
 **Documentation Updates**
