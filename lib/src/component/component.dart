@@ -156,6 +156,15 @@ class ComponentManager
     _writeComponents(entity, batch);
   }
 
+  // No prior value is needed in default storage without listeners.
+  void _writeDirect(Entity id, List<Component> batch) {
+    if (_observers.isNotEmpty) return _writeComponents(id, batch);
+    for (var i = 0; i < batch.length; i++) {
+      final component = batch[i];
+      _componentArrays[component.runtimeType]![id] = component;
+    }
+  }
+
   // The entity manager preflights the entire batch before queueing it.
   void _writeComponents(Entity entity, List<Component> batch) {
     for (final component in batch) {
@@ -183,6 +192,13 @@ class ComponentManager
   @override
   void removeAllComponents(Entity entity) =>
       _clearColumns(entity, _componentArrays.values);
+
+  void _clearOccupied(Entity id, List<SparseList<Component>> columns) {
+    if (_observers.isNotEmpty) return _clearColumns(id, columns);
+    for (var i = 0; i < columns.length; i++) {
+      columns[i].remove(id);
+    }
+  }
 
   void _clearColumns(Entity entity, Iterable<SparseList<Component>> columns) {
     for (final componentArray in columns) {

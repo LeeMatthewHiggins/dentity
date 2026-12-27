@@ -2,7 +2,9 @@
 
 Use `VersionedWorldCodec` to replace a simulation after restoring linked
 entities. Keep `WorldSerialiserJson` for unversioned data you want to append
-to an existing world. Its API and allocation behavior are unchanged.
+to an existing world. Version 2.0 validates all component records before
+it starts allocating IDs. See the [migration notes](../README.md#migration-guides)
+for decoder requirements.
 
 ## Save a cycle
 

@@ -28,17 +28,29 @@ class EntityManager implements EntityManagerListener {
 
   // One pair of links per slot, shared across all archetypes. Every live
   // entity belongs to exactly one bucket, and IDs can move between buckets.
-  final _next = <int>[];
-  final _previous = <int>[];
+  var _next = Int32List(0);
+  var _previous = Int32List(0);
   int _live = 0;
   ComponentManager get componentManager => _componentManager;
   final ComponentManager _componentManager;
   final ArchetypeManagerInterface _archetypeManager;
   final Map<Archetype, Queue<Entity>> _recycleBin = {};
   final Set<Queue<Entity>> _nonEmptyBins = {};
+  // The same archetype often fills an entire spawn or deletion batch.
+  // Bins and buckets retain their identity even when temporarily empty.
+  Archetype? _lastFreedMask;
+  Queue<Entity>? _lastBin;
+  _Bucket? _lastBucket;
+
   List<EntityManagerListener> _observers = const [];
-  final Set<Entity> _deletionQueue = {};
-  final Map<Entity, (Archetype, List<Component>)> _creationQueue = {};
+  // The per-slot flag deduplicates requests, including another request from
+  // onEntityWillDestroy for the slot currently being removed.
+  final _deletionQueue = Queue<Entity>();
+  var _deleting = Uint8List(0);
+  // A pending slot isn't in a live archetype yet, so its existing links
+  // can keep creation order and support cancellation in constant time.
+  late final _creationQueue = _Bucket(this, Object());
+  final _pending = <(Archetype, List<Component>)?>[];
   final List<void Function()> _edits = [];
   bool _writingColumns = false;
   late final bool _defaultStorage =
@@ -151,6 +163,9 @@ class EntityManager implements EntityManagerListener {
   // Spawning a batch of the same prefab only needs one BigInt mask.
   List<Type> _lastTypes = const [];
   Archetype? _lastMask;
+  // Built-in column capacity never shrinks. Recycled slots at or below this
+  // index have already passed preflight for this exact list of types.
+  int _validatedThrough = -1;
 
   Archetype _spawnMask(List<Component> components) {
     final mask = _lastMask;
@@ -165,6 +180,7 @@ class EntityManager implements EntityManagerListener {
     final types = [for (final component in components) component.runtimeType];
     final next = _archetypeManager.getArchetype(types);
     _lastTypes = types;
+    _validatedThrough = -1;
     return _lastMask = next;
   }
 
@@ -172,12 +188,34 @@ class EntityManager implements EntityManagerListener {
   Entity createEntity(Iterable<Component> components) {
     _checkHealthy();
     final list = List<Component>.of(components, growable: false);
+    _checkHealthy();
+    // A custom capacity check can call back into the world while the chosen
+    // ID is still free. Block nested reservations until this one is queued.
+    _writingColumns = true;
+    try {
+      return _reserve(list);
+    } finally {
+      _writingColumns = false;
+    }
+  }
+
+  Entity _reserve(List<Component> list) {
     final archetype = _spawnMask(list);
-    final preferred = _recycleBin[archetype];
-    final (bin, entity) = preferred != null && preferred.isNotEmpty
-        ? (preferred, preferred.first)
-        : _findFreeSlot(list);
-    _componentManager.validateComponents(entity, list);
+    final preferred = identical(_lastFreedMask, archetype)
+        ? _lastBin
+        : _recycleBin[archetype];
+    final Queue<Entity>? bin;
+    final Entity entity;
+    if (preferred != null && preferred.isNotEmpty) {
+      bin = preferred;
+      entity = preferred.first;
+    } else {
+      (bin, entity) = _findFreeSlot(list);
+    }
+    if (!_defaultStorage || entity > _validatedThrough) {
+      _componentManager.validateComponents(entity, list);
+      _validatedThrough = entity;
+    }
     if (bin != null) {
       if (entity == bin.first) {
         bin.removeFirst();
@@ -187,50 +225,65 @@ class EntityManager implements EntityManagerListener {
       if (bin.isEmpty) _nonEmptyBins.remove(bin);
       _entityStats?.incrementRecycled();
     } else {
-      _bucketById.add(null);
-      _next.add(-1);
-      _previous.add(-1);
+      _appendSlot(entity);
     }
-    _creationQueue[entity] = (archetype, list);
+    _pending[entity] = (archetype, list);
+    _creationQueue.add(entity);
     _entityStats?.updateCreationQueueSize(_creationQueue.length);
     return entity;
   }
 
+  // Links use -1 for an absent neighbor. Allocate the three compact tables
+  // together and keep their capacity when the world recycles IDs.
+  void _appendSlot(Entity id) {
+    if (id == _next.length) {
+      if (id > 0x7fffffff) throw StateError('Entity index exceeds 32 bits');
+      final capacity = id == 0 ? 64 : id * 2;
+      _next = Int32List(capacity)..setAll(0, _next);
+      _previous = Int32List(capacity)..setAll(0, _previous);
+      _deleting = Uint8List(capacity)..setAll(0, _deleting);
+    }
+    _bucketById.add(null);
+    _pending.add(null);
+  }
+
   // Re-entering while a column and its bucket disagree could unlink an ID
   // twice. Entity listeners run only after these short critical sections.
-  @pragma('vm:prefer-inline')
-  void _mutateColumns(void Function() apply) {
+  // Named arguments keep the critical section synchronous without allocating
+  // a closure and a captured context on each component write or deletion.
+  void _mutateColumns(Entity id,
+      {List<Component>? add, Iterable<Type>? remove, _Bucket? clear}) {
     _writingColumns = true;
     try {
-      apply();
+      if (add != null) {
+        _write(id, add);
+      } else if (remove != null) {
+        _remove(id, remove);
+      } else if (_defaultStorage) {
+        _componentManager._clearOccupied(id, clear!._columns);
+      } else {
+        _componentManager.removeAllComponents(id);
+      }
     } finally {
       _writingColumns = false;
     }
   }
 
-  void _write(Entity id, List<Component> batch) => _mutateColumns(() {
-        if (_defaultStorage) {
-          _componentManager._writeComponents(id, batch);
-        } else {
-          _componentManager.addComponents(id, batch);
-        }
-      });
+  void _write(Entity id, List<Component> batch) {
+    if (_defaultStorage) {
+      _componentManager._writeDirect(id, batch);
+    } else {
+      _componentManager.addComponents(id, batch);
+    }
+  }
 
-  void _remove(Entity id, Iterable<Type> types) => _mutateColumns(() {
-        if (_defaultStorage) {
-          _componentManager._removeValidated(id, types);
-        } else {
-          _componentManager.removeComponentsByType(id, types);
-        }
-      });
-
-  void _clear(Entity id, _Bucket bucket) => _mutateColumns(() {
-        if (_defaultStorage) {
-          _componentManager._clearColumns(id, bucket._columns);
-        } else {
-          _componentManager.removeAllComponents(id);
-        }
-      });
+  void _remove(Entity id, Iterable<Type> types) {
+    if (_defaultStorage) {
+      _componentManager._removeValidated(id, types);
+    } else {
+      _componentManager.removeComponentsByType(id, types);
+    }
+  }
 
   /// Requests from listeners are left for the next drain.
   void processCreationQueue() {
@@ -238,14 +291,7 @@ class EntityManager implements EntityManagerListener {
     if (_runningSystem || _flushing || _creationQueue.isEmpty) return;
     _flushing = true;
     try {
-      for (final entity in _creationQueue.keys.toList(growable: false)) {
-        final (archetype, components) = _creationQueue[entity]!;
-        _write(entity, components);
-        _creationQueue.remove(entity);
-        _updateEntityArchetype(entity, archetype);
-        _entityStats?.incrementCreated();
-        onEntityCreated(entity);
-      }
+      _commitCreations(_creationQueue.length);
     } catch (_) {
       _failed = true;
       rethrow;
@@ -255,28 +301,48 @@ class EntityManager implements EntityManagerListener {
     }
   }
 
+  // Snapshot only the count. Listeners may edit a later spawn's components
+  // or append new requests, but nested drains cannot unlink a queued slot.
+  void _commitCreations(int count) {
+    for (var i = 0; i < count; i++) {
+      final entity = _creationQueue._first;
+      final (archetype, components) = _pending[entity]!;
+      _mutateColumns(entity, add: components);
+      _creationQueue.remove(entity);
+      _pending[entity] = null;
+      _updateEntityArchetype(entity, archetype);
+      _entityStats?.incrementCreated();
+      onEntityCreated(entity);
+    }
+  }
+
   /// Clone the source now, including when it is waiting in the creation queue.
   Entity cloneEntity(Entity entity) {
     _checkHealthy();
     _requireEntity(entity);
     final components =
-        _creationQueue[entity]?.$2 ?? _componentManager.getComponents(entity);
+        _pending[entity]?.$2 ?? _componentManager.getComponents(entity);
     return createEntity(components.map((c) => c.clone()));
   }
 
   @pragma('vm:prefer-inline')
   bool hasEntity(Entity entity) => getArchetype(entity) != null;
 
+  bool _isPending(Entity id) =>
+      id >= 0 && id < _pending.length && _pending[id] != null;
+
   void _requireEntity(Entity entity) {
-    if (!hasEntity(entity) && !_creationQueue.containsKey(entity)) {
+    if (!hasEntity(entity) && !_isPending(entity)) {
       throw ArgumentError.value(entity, 'entity', 'Unknown entity');
     }
   }
 
   void destroyEntity(Entity entity) {
     _checkHealthy();
-    if (!hasEntity(entity) && !_creationQueue.containsKey(entity)) return;
-    _deletionQueue.add(entity);
+    if (!hasEntity(entity) && !_isPending(entity)) return;
+    if (_deleting[entity] != 0) return;
+    _deleting[entity] = 1;
+    _deletionQueue.addLast(entity);
     _entityStats?.updateDeletionQueueSize(_deletionQueue.length);
   }
 
@@ -285,23 +351,28 @@ class EntityManager implements EntityManagerListener {
     if (_runningSystem || _flushing || _deletionQueue.isEmpty) return;
     _flushing = true;
     try {
-      for (final entity in _deletionQueue.toList(growable: false)) {
-        final pending = _creationQueue.remove(entity);
+      final count = _deletionQueue.length;
+      for (var i = 0; i < count; i++) {
+        final entity = _deletionQueue.first;
+        final pending = _pending[entity];
         if (pending != null) {
+          _creationQueue.remove(entity);
+          _pending[entity] = null;
           // Created and destroyed inside a system before its first drain.
           _recycle(entity, pending.$1);
         } else {
           onEntityWillDestroy(entity);
           final bucket = _bucketById[entity]!;
           final archetype = bucket.mask;
-          _clear(entity, bucket);
+          _mutateColumns(entity, clear: bucket);
           bucket.remove(entity);
           _bucketById[entity] = null;
           _live--;
           _recycle(entity, archetype);
           _entityStats?.incrementDestroyed();
         }
-        _deletionQueue.remove(entity);
+        _deletionQueue.removeFirst();
+        _deleting[entity] = 0;
       }
     } catch (_) {
       _failed = true;
@@ -339,7 +410,11 @@ class EntityManager implements EntityManagerListener {
   void _recycle(Entity entity, Archetype archetype) {
     final refs = _refs;
     if (refs != null && entity < refs.length) refs[entity] = null;
-    final bin = _recycleBin.putIfAbsent(archetype, Queue<Entity>.new);
+    final bin = identical(_lastFreedMask, archetype)
+        ? _lastBin!
+        : _recycleBin.putIfAbsent(archetype, Queue<Entity>.new);
+    _lastBin = bin;
+    _lastFreedMask = archetype;
     if (bin.isEmpty) _nonEmptyBins.add(bin);
     bin.addLast(entity);
   }
@@ -360,19 +435,26 @@ class EntityManager implements EntityManagerListener {
   /// Add or replace components while preserving all unrelated types.
   void addComponents(Entity entity, Iterable<Component> components) {
     _checkHealthy();
-    _requireEntity(entity);
     final list = List<Component>.of(components, growable: false);
+    // Consuming a lazy input can itself drain pending deletions.
+    _checkHealthy();
+    _requireEntity(entity);
     if (list.isEmpty) return;
-    _componentManager.validateComponents(entity, list);
+    _writingColumns = true;
+    try {
+      _componentManager.validateComponents(entity, list);
+    } finally {
+      _writingColumns = false;
+    }
     final types = list.map((c) => c.runtimeType);
     final added = _archetypeManager.getArchetype(types);
-    final pending = _creationQueue[entity];
+    final pending = _pending[entity];
     if (pending != null) {
       final merged = {
         for (final c in pending.$2) c.runtimeType: c,
         for (final c in list) c.runtimeType: c,
       };
-      _creationQueue[entity] = (
+      _pending[entity] = (
         _archetypeManager.getArchetype(merged.keys),
         merged.values.toList(growable: false),
       );
@@ -386,7 +468,7 @@ class EntityManager implements EntityManagerListener {
               ..._archetypeManager.getComponentTypes(current),
               ...types,
             });
-      _write(entity, list);
+      _mutateColumns(entity, add: list);
       _updateEntityArchetype(entity, next);
     }
 
@@ -395,18 +477,19 @@ class EntityManager implements EntityManagerListener {
 
   void removeComponents(Entity entity, Iterable<Type> componentTypes) {
     _checkHealthy();
-    _requireEntity(entity);
     final types = componentTypes is List<Type> && componentTypes.length == 1
         ? [componentTypes.first]
         : componentTypes.toSet();
+    _checkHealthy();
+    _requireEntity(entity);
     if (types.isEmpty) return;
     final removed = _archetypeManager.getArchetype(types);
-    final pending = _creationQueue[entity];
+    final pending = _pending[entity];
     if (pending != null) {
       final remaining = pending.$2
           .where((c) => !types.contains(c.runtimeType))
           .toList(growable: false);
-      _creationQueue[entity] = (
+      _pending[entity] = (
         _archetypeManager.getArchetype(remaining.map((c) => c.runtimeType)),
         remaining,
       );
@@ -419,7 +502,7 @@ class EntityManager implements EntityManagerListener {
           : _archetypeManager.getArchetype(_archetypeManager
               .getComponentTypes(current)
               .where((type) => !types.contains(type)));
-      _remove(entity, types);
+      _mutateColumns(entity, remove: types);
       _updateEntityArchetype(entity, next);
     }
 
@@ -453,14 +536,20 @@ class EntityManager implements EntityManagerListener {
 
   int get viewCacheSize => _viewCache.length;
 
+  _Bucket _newBucket(Archetype mask) {
+    final bucket = _Bucket(this, mask);
+    _buckets.add(bucket);
+    return _entitiesByArchetype[mask] = bucket;
+  }
+
   void _updateEntityArchetype(Entity entity, Archetype newArchetype) {
     final previous = _bucketById[entity];
     if (previous?.mask == newArchetype) return;
-    final bucket = _entitiesByArchetype.putIfAbsent(newArchetype, () {
-      final ids = _Bucket(this, newArchetype);
-      _buckets.add(ids);
-      return ids;
-    });
+    final last = _lastBucket;
+    final bucket = last != null && identical(last.mask, newArchetype)
+        ? last
+        : _entitiesByArchetype[newArchetype] ?? _newBucket(newArchetype);
+    _lastBucket = bucket;
     previous?.remove(entity);
     _bucketById[entity] = bucket;
     bucket.add(entity);
@@ -483,6 +572,7 @@ class EntityManager implements EntityManagerListener {
 
   @override
   void onEntityCreated(Entity entity) {
+    if (_observers.isEmpty) return;
     for (var observer in _observers) {
       observer.onEntityCreated(entity);
     }
@@ -490,6 +580,7 @@ class EntityManager implements EntityManagerListener {
 
   @override
   void onEntityWillDestroy(Entity entity) {
+    if (_observers.isEmpty) return;
     for (var observer in _observers) {
       observer.onEntityWillDestroy(entity);
     }
@@ -501,6 +592,7 @@ class EntityManager implements EntityManagerListener {
     Archetype newArchetype,
     Archetype oldArchetype,
   ) {
+    if (_observers.isEmpty) return;
     for (var observer in _observers) {
       observer.onEntityArchetypeChanged(entity, newArchetype, oldArchetype);
     }

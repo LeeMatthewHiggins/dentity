@@ -4,6 +4,9 @@
 /// Run [World.process] from your simulation clock. Keep an [EntityView] for
 /// live IDs and a [Query2] for frequent two-component updates.
 ///
+/// For bulk 2D motion, register two [Vector2Component] types with
+/// [PackedVector2List] and bind a [PackedQuery2] once per system.
+///
 /// Capture [World.ref] before scheduling a delayed callback. Use
 /// [VersionedWorldCodec] when entities in a save refer to each other.
 library;

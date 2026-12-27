@@ -92,6 +92,45 @@ Future<Map<String, int>> snapshot(SendPort observer, String action) async {
   }
 }
 
+/// Profile consecutive synchronous simulation steps in a [profileWorkers]
+/// isolate. Run setup, warmup and correctness checks outside this function.
+Future<Map<String, num>> measureAllocations(
+  SendPort observer,
+  void Function(int tick) advance, {
+  required int firstTick,
+  required int steps,
+}) async {
+  if (steps < 1) throw RangeError.value(steps, 'steps', 'Must be positive');
+  final start = await snapshot(observer, 'reset');
+  for (var i = 0; i < steps; i++) {
+    advance(firstTick + i);
+  }
+  final end = await snapshot(observer, 'sample');
+  return _allocationDelta(start, end, steps);
+}
+
+Map<String, num> _allocationDelta(
+    Map<String, int> start, Map<String, int> end, int steps) {
+  // The Dart 3.12 VM reports current heap totals in its accumulated
+  // fields even after reset. Deltas count allocations only without a GC.
+  int delta(String key) => end[key]! - start[key]!;
+  if (delta('youngCollections') != 0 || delta('oldCollections') != 0) {
+    throw StateError('GC changed the VM counters: $start -> $end');
+  }
+  final bytes = delta('allocatedBytes');
+  final objects = delta('allocatedObjects');
+  if (bytes <= 0 || objects <= 0) {
+    throw StateError('VM allocation counters unavailable');
+  }
+  return {
+    'collections': delta('youngCollections') + delta('oldCollections'),
+    'allocatedBytes': bytes,
+    'allocatedObjects': objects,
+    'bytesPerStep': bytes / steps,
+    'objectsPerStep': objects / steps,
+  };
+}
+
 Future<void> main(List<String> args, [SendPort? observer]) async {
   if (observer == null) {
     return profileWorkers([
@@ -115,26 +154,10 @@ Future<void> main(List<String> args, [SendPort? observer]) async {
     zoneSpecification: ZoneSpecification(print: (_, __, ___, line) {
       final row = jsonDecode(line) as _Json;
       row.removeWhere((key, _) => key.endsWith('Ms') || key == 'over120Hz');
-      final steps = row['samples'] as int;
-      // The Dart 3.12 VM reports current heap totals in its accumulated
-      // fields even after reset. Deltas count allocations only without a GC.
-      int delta(String key) => end[key]! - start[key]!;
-      final bytes = delta('allocatedBytes');
-      final objects = delta('allocatedObjects');
-      if (delta('youngCollections') != 0 || delta('oldCollections') != 0) {
-        throw StateError('GC changed the VM counters: $start -> $end');
-      }
-      if (bytes <= 0 || objects <= 0) {
-        throw StateError('VM allocation counters unavailable');
-      }
       stdout.writeln(jsonEncode({
         ...row,
         'mode': 'mixedAllocations',
-        'collections': delta('youngCollections') + delta('oldCollections'),
-        'allocatedBytes': bytes,
-        'allocatedObjects': objects,
-        'bytesPerStep': bytes / steps,
-        'objectsPerStep': objects / steps,
+        ..._allocationDelta(start, end, row['samples'] as int),
       }));
     }),
   );

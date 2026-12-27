@@ -1,21 +1,43 @@
-## Unreleased
+## 2.0.0
 
-- Added `World.ref` for delayed work. Reads through expired or foreign references return null. Mutations throw.
-- Added `WorldBuilder`, read-only `ComponentColumn<T>`, `committedView` and `World.edit`. Component fields remain mutable.
-- A failed update now blocks further steps, drains and structural changes. Rebuild a fresh world instead of retrying callbacks. See the [lifecycle guide](docs/lifecycle.md).
-- Replaced per-archetype ID sets with insertion-ordered links. Cached views check new buckets incrementally. The standard manager clears only occupied columns on deletion.
-- Added versioned replacement saves with application keys and reference remapping. The original append codec remains available.
-- Added mixed workloads, Android profiling, allocation checks and native peer comparisons. Pull requests exercise Dart VM, Node, Flutter, API docs and a package dry run.
-- **Migration**. Use fresh empty storage for each world. Duplicate registrations in `World.create` now throw. Direct implementations of `SparseList<T>` must provide `Type get elementType => T;`. Subclasses inherit it. Use the public library import.
+### Upgrading from 1.x
 
-- Added `World.create` for a default contiguous world and `query2<A, B>()` for repeated typed updates. Existing constructors remain available.
-- Preserved unrelated components during membership changes. Systems now commit structural edits at system boundaries. Fixed pending edits, clone and prefab snapshots, listener queue changes and deletion in worlds without systems.
-- Made unregistered query types fail explicitly and missing optional systems return null. Rejected nested steps and mismatched world managers. Reject sharing a component manager across entity managers or an entity manager across worlds.
-- Indexed live IDs and linked occupied storage slots in insertion order. Fixed sparse-list growth and nullable values. Added native movement and churn benchmarks with result checks.
-- Reuse free IDs across archetypes when possible. Changing an entity's component types before deletion no longer strands slots in fixed-capacity worlds.
-- Validated JSON tags and decoded world records before queueing creations. Snapshot codec registrations and reject ambiguous matches and incorrectly typed results. Components without a serializer remain transient.
-- Preserved live gauges on statistics reset and counted matching entities for filtered systems. Corrected the Flutter benchmark timings to include queued work where appropriate.
-- Moved Mockito to development dependencies and added a runnable movement and JSON example.
+Read the [migration guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/README.md#migration-guides)
+before upgrading. The existing world constructor and component model remain available.
+
+- **Breaking**. Each world requires fresh managers, systems and empty storage.
+  Register all filtered types. Direct implementations of `SparseList<T>` must
+  expose `Type get elementType => T;`. Import `package:dentity/dentity.dart`.
+- **Breaking**. Systems now commit membership changes at system boundaries.
+  Nested steps and explicit flushes inside a step throw. Rebuild after a
+  failed update. See the [lifecycle guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/lifecycle.md).
+- **Breaking**. Codecs snapshot registrations, validate JSON tags and reject
+  ambiguous or incorrectly typed decoders. World loads call `decodeEntity`
+  to check all records before queueing creations.
+- Statistics resets preserve live counts. Filtered systems report matching
+  entities at entry.
+
+### New APIs
+
+- Build a world with `World.create` or choose each store with `WorldBuilder`.
+  Bind a typed `column<T>()` or `query2<A, B>()` once and reuse it.
+- Capture an `EntityRef` for [delayed work](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/example/safe_updates.dart).
+  Inspect committed membership with `committedView` and batch structural
+  changes outside systems with `World.edit`.
+- Update two packed vector columns with `packedQuery2<A, B>().addScaled(dt)`.
+  See the [moving ship](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/example/packed_vectors.dart).
+- Restore linked entities by application key with `VersionedWorldCodec`.
+  The original append codec remains available.
+
+### Performance and fixes
+
+- Reduced temporary allocations during entity replacement and preserved
+  request order. Cached queries only inspect newly discovered buckets.
+- Fixed lost components after edits, pending spawn changes, clone and prefab
+  snapshots, deletion in worlds without systems and slot reuse across types.
+- Corrected sparse storage growth, nullable entries and custom view membership.
+- Added [verified workloads](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/benchmark/NUMERIC.md) for movement, replacement
+  and mixed simulations. Moved Mockito to development dependencies.
 
 ## 1.9.1
 

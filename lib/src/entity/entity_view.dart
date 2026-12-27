@@ -40,7 +40,10 @@ class EntityView extends Iterable<Entity> {
 
   @override
   bool contains(Object? element) {
-    if (element is! Entity) return super.contains(element);
+    // A custom manager may apply a narrower filter than the archetype.
+    if (element is! Entity || _entities is! _MatchingEntities) {
+      return _entities.contains(element);
+    }
     final current = _entityManager.getArchetype(element);
     return current != null &&
         _entityManager.componentManager.archetypeManager

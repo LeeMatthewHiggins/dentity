@@ -2,26 +2,32 @@
 
 Dentity is an entity component system for Dart and Flutter. Each entity has an integer ID. Components hold the data, and systems update matching entities in the order you choose.
 
-[Play Asteroids](https://leematthewhiggins.github.io/dentity/asteroids/) · [Explore the benchmarks](https://leematthewhiggins.github.io/dentity/benchmark/) · [Read the published 1.9.1 docs](https://pub.dev/packages/dentity/versions/1.9.1)
+[Play Asteroids](https://leematthewhiggins.github.io/dentity/asteroids/) · [Explore the benchmarks](https://leematthewhiggins.github.io/dentity/benchmark/) · [API reference](https://pub.dev/documentation/dentity/latest/) · [Upgrade from 1.x](#migration-guides)
 
 ## Installation
 
-Use `dart pub add dentity` for the published package. **This checkout includes unreleased changes.** The published 1.9.1 package predates the world builder, typed queries, lifetime checks and versioned saves below. To try these changes, run the following commands from the checkout.
+Dentity 2 requires Dart 3.4.3 or later in the Dart 3 series. It has no
+runtime dependencies. Add it from the root of a Dart project.
 
 ```sh
-dart pub get
-dart run example/dentity_example.dart
-dart run example/safe_updates.dart
-dart test
+dart pub add dentity
 ```
 
-To try the checkout from a sibling project, point the app's dependency at the local folder, then run `dart pub get` or `flutter pub get`.
+For Flutter, run `flutter pub add dentity`. Import
+`package:dentity/dentity.dart` in either project. If you are upgrading,
+set the dependency to `dentity: ^2.0.0` and read the
+[migration guide](#migration-guides) before running your tests.
 
-```yaml
-dependencies:
-  dentity:
-    path: ../dentity
-```
+### Try the examples
+
+From a [source checkout](https://github.com/LeeMatthewHiggins/dentity/tree/v2.0.0),
+run `dart pub get` once, then pick an example.
+
+| Command | What it demonstrates |
+| --- | --- |
+| `dart run example/dentity_example.dart` | Move an entity and restore its position from JSON. |
+| `dart run example/safe_updates.dart` | Handle a delayed hit after an ID is reused or the scene resets. |
+| `dart run example/packed_vectors.dart` | Move a ship with packed vectors while a beacon stays still. |
 
 ## Move an entity
 
@@ -110,12 +116,62 @@ when rebuilding a scene and supply fresh systems on each call.
 | Read one component | `world.getComponent<Position>(id)` returns the component or null. |
 | Find matching IDs | `world.viewForTypes({Position, Velocity})` includes entities with additional components. An empty filter matches all live IDs. |
 | Update a pair every step | Keep a `world.query2<Position, Velocity>()` and call `forEach`. It binds the two columns once and looks up current occupants on each visit. |
+| Apply the same linear update to many vectors | Bind `world.packedQuery2<Position, Velocity>()` to packed columns and call `addScaled(seconds)`. |
 | Visit entities with a custom filter | Extend `EntitySystem`, override `filterTypes` and implement `processEntity`. |
 | Find a system | `world.getSystem<Move>()` returns the first matching system or null. |
 
 Views are live. Reusing a view across frames picks up matching spawns and removals. Dentity caches views by archetype, the set of component types. An unregistered type in a filter throws `ArgumentError`.
 
 A system receives a read-only interface to component storage. The components themselves are mutable. Edit their fields directly, and use `world.addComponents(id, [Velocity(4)])` or `world.removeComponents(id, [Velocity])` to change membership. Writing to raw component arrays bypasses view tracking. Outside a system, wrap a loop that changes membership in `world.edit(() { ... })`. Dentity applies the edits in order after the loop.
+
+### Move many objects in two dimensions
+
+Use a packed pair when the same rule moves every object. This example
+defines its own two-dimensional types. Keep the inherited `x` and `y`
+accessors so that field edits and bulk updates share the same data.
+
+```dart
+import 'package:dentity/dentity.dart';
+
+class Position extends Vector2Component {
+  Position(super.x, super.y);
+
+  @override
+  Position clone() => Position(x, y);
+}
+
+class Velocity extends Vector2Component {
+  Velocity(super.x, super.y);
+
+  @override
+  Velocity clone() => Velocity(x, y);
+}
+
+void main() {
+  final world = (WorldBuilder()
+        ..register<Position>(storage: PackedVector2List<Position>.new)
+        ..register<Velocity>(storage: PackedVector2List<Velocity>.new))
+      .build();
+  final ship = world.createEntity([Position(10, 5), Velocity(4, -2)]);
+  world.createEntity([Position(3, 7)]); // Stationary beacon.
+  final movers = world.packedQuery2<Position, Velocity>();
+  final count = movers.addScaled(0.5);
+  final position = world.getComponent<Position>(ship)!;
+  print('Moved $count ship to (${position.x}, ${position.y})');
+}
+```
+
+In a [movement system](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/example/packed_vectors.dart), bind once and call
+`addScaled(seconds)` each step. It updates both coordinates
+on the first component and returns the number of matching entities. A beacon
+without velocity stays put. Field edits are visible to the next bulk update.
+Give each slot its own component instance. Removing or replacing a component
+leaves the old object with its last values.
+
+Use ordinary components and `query2` for per-entity callbacks, ordered logic
+or mostly empty columns. Packed storage retains a numeric buffer alongside
+the objects, and individual field access costs more. See the
+[measurements and trade-offs](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/benchmark/NUMERIC.md).
 
 ## When changes take effect
 
@@ -139,7 +195,7 @@ void onHit() {
 }
 ```
 
-See the [runnable example](example/safe_updates.dart) for a delayed hit
+See the [runnable example](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/example/safe_updates.dart) for a delayed hit
 after deletion, slot reuse and a scene reset. Use an application key for
 a save file.
 
@@ -149,14 +205,14 @@ If a system, observer or storage write throws during an update,
 `world.hasFailed` becomes true. Earlier writes can remain visible.
 Dentity refuses another step or flush to prevent duplicate effects.
 Rebuild the world and replay from a known good state. See the
-[visibility table and recovery guide](docs/lifecycle.md).
+[visibility table and recovery guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/lifecycle.md).
 
 ## Save and restore components
 
 Choose `VersionedWorldCodec` for a replacement save or for entities that
 reference each other. It reserves the destination IDs in a fresh world,
 then resolves links using your stable keys. Swap worlds only after
-`restore` succeeds. The [save guide](docs/versioned-saves.md) walks
+`restore` succeeds. The [save guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/versioned-saves.md) walks
 through a cyclic pair of targets and how to import older saves.
 
 Use `WorldSerialiserJson` to append independent entities. The example
@@ -216,8 +272,8 @@ Pass `enableStats: true` to collect statistics. Otherwise `world.stats` is null.
 
 System timings are grouped by `System.name`. Override it to distinguish multiple systems of the same type. `totalEntitiesProcessed` counts the matching view size at entry to an `EntitySystem`. For a general `System` it counts the live world population, even if the system visits a smaller subset.
 
-Run `dart run benchmark/query.dart --smoke` to check visits, IDs and final
-positions. The [benchmark guide](benchmark/README.md) covers native builds,
+From a source checkout, run `dart run benchmark/query.dart --smoke` to check visits, IDs and final
+positions. The [benchmark guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/benchmark/README.md) covers native builds,
 replacement of 1% of the population per step, mixed archetypes, allocation
 measurements, Android profiles and comparisons with three Dart libraries
 and C++ EnTT. Timings cover simulation work only.
@@ -226,22 +282,33 @@ The [Flutter benchmark app](https://github.com/LeeMatthewHiggins/dentity/tree/ma
 
 ## Migration guides
 
-### From 1.9.1 to this checkout
+### From 1.9.x to 2.0
 
-Existing worlds can keep the three-argument constructor. Register every component type used in filters. Move code that depends on a structural change to a later system. Replace explicit queue flushes inside systems with a flush at a step boundary. If you reset statistics, read the live population from `activeCount` and creations in the new window from `totalCreated`.
+Existing components can keep `clone` and `compareTo`. The three-argument
+`World` constructor still works. Typed queries and packed storage are optional.
 
-For custom storage, the three-argument `World` constructor remains
-available. Supply fresh managers and empty columns for every world.
-Move raw array readers to `world.column<T>()` and writes to
-`world.addComponents` or `world.removeComponents`. Custom stores that
-extend `SparseList<T>` inherit `elementType`. Stores that implement the
-interface directly must add `Type get elementType => T;`. Import the
-public `package:dentity/dentity.dart` library. Internal files can be parts
-of a larger Dart library.
-
-Existing components keep their `clone` and `compareTo` implementations.
-Clone nested mutable fields when two entities should be independent.
-Ordering is never consulted by movement queries.
+1. **Check setup.** Import the public library. Several internal files are
+   now parts of another Dart library. Register every component used in a
+   filter exactly once. Give each world fresh managers, systems and empty
+   stores. The world copies the list of systems at construction.
+2. **Check custom storage.** Stores that extend `SparseList<T>` inherit
+   `elementType`. Direct implementations must add `Type get elementType => T;`.
+   Read columns through `world.column<T>()` and change membership through
+   `world.addComponents` or `world.removeComponents`.
+3. **Check update order.** Field changes are immediate. A system's membership
+   edits to live entities become visible to the next system. Spawns wait
+   for the next creation flush. Move explicit flushes outside systems.
+   Wrap edits during external iteration in `world.edit`. If a step fails,
+   rebuild from known state. See [lifecycle and recovery](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/lifecycle.md).
+4. **Check existing saves.** Flush before saving to include pending changes.
+   Register all serializers before constructing the codec. Ensure that
+   `canSerialize` accepts the component, each JSON key matches its `_type`
+   and exactly one decoder returns the registered concrete type.
+   World loads validate all records through `EntitySerialiser.decodeEntity`
+   before allocating IDs. Move custom decoding from `deserializeEntity` to
+   `decodeEntity` if it needs to run during a world load.
+5. **Check statistics.** Reset now preserves live gauges. Read `activeCount`
+   for current population and `totalCreated` for creations since reset.
 
 ### From 1.8.x and earlier
 
@@ -267,8 +334,9 @@ class MoveOne extends EntitySystem {
 
 ## Contributing
 
-Run `dart analyze lib test example`, `dart test` and `dallow analyze .`.
-The [contributor checklist](docs/ci.md) covers the minimum SDK, Node,
+From a source checkout, run `dart analyze lib test example`, `dart test`
+and `dallow analyze .`.
+The [contributor checklist](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/ci.md) covers the minimum SDK, Node,
 Flutter consumers, package checks and reproducible benchmark diagnostics.
 
 [MIT license](https://github.com/LeeMatthewHiggins/dentity/blob/main/LICENSE) · [We Are Mobile First](https://www.wearemobilefirst.com)

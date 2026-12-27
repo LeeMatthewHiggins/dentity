@@ -20,11 +20,14 @@ dart analyze example
 dart analyze test
 dart analyze benchmark/runtime.dart
 dart analyze benchmark/query.dart
+dart analyze benchmark/numeric.dart
+dart analyze benchmark/numeric_compare.dart
 dart analyze benchmark/mixed.dart
 dart analyze benchmark/compare.dart
 dart test --platform vm
 dart run example/dentity_example.dart
 dart run example/safe_updates.dart
+dart run example/packed_vectors.dart
 ```
 
 The analyzer targets the package and standalone benchmarks directly because
@@ -80,14 +83,15 @@ dart pub publish --dry-run
 
 ## Benchmark diagnostics
 
-The package job runs both movement implementations on a small workload.
-Reproduce the two JSON Lines files locally with stable Dart.
+The package job checks component lookups, a bound query and the packed
+vector update. Reproduce the three JSON Lines files locally with stable Dart.
 
 ```sh
 dart pub get
 out=$(mktemp -d)
 dart run benchmark/runtime.dart --smoke > "$out/runtime.jsonl"
 dart run benchmark/query.dart --smoke > "$out/query.jsonl"
+dart run benchmark/numeric.dart --smoke > "$out/numeric.jsonl"
 cat "$out"/*.jsonl
 ```
 

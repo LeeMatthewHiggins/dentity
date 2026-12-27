@@ -1,5 +1,14 @@
 # Dentity simulation benchmarks
 
+For the current checkout, see [packed movement, entity replacement and EnTT](NUMERIC.md).
+It measures storage, the bulk operation and queue changes separately and
+includes a fresh run of the previous implementation on the same machine.
+
+## Previous implementation at `c5330ab`
+
+The measurements and source comparisons below describe that revision.
+Use a checkout of `c5330ab` to reproduce its controls.
+
 **For movement, bind a typed pair once per world.** With 100,000 entities
 on this Mac, a step took 0.47–0.49 ms with the updated `query2` and
 1.61–1.63 ms with two `getComponent` lookups per entity. Replacing 1,000

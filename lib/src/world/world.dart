@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:typed_data';
 
 import '../archetype/archetype.dart';
 import '../archetype/archetype_manager_big_int.dart';
@@ -7,6 +8,7 @@ import '../sparse_list/sparse_list.dart';
 import '../stats/stats.dart';
 
 part '../component/component.dart';
+part '../component/packed_vector.dart';
 part '../entity/entity.dart';
 part '../entity/entity_view.dart';
 part '../entity/entity_ref.dart';
@@ -249,6 +251,16 @@ class Query2<A extends Component, B extends Component> {
     final b = _b;
     final ids = entities._entities;
     if (ids is _MatchingEntities) {
+      // Typed stores establish the element types once for the entire loop.
+      // World.create and custom stores can use the checked fallback below.
+      if (a is ContiguousSparseList<A> && b is ContiguousSparseList<B>) {
+        for (final bucket in ids._buckets) {
+          for (final id in bucket) {
+            visit(id, a[id]!, b[id]!);
+          }
+        }
+        return;
+      }
       for (final bucket in ids._buckets) {
         for (final id in bucket) {
           visit(id, a[id] as A, b[id] as B);

@@ -58,8 +58,15 @@ systems, the step drains deletions immediately after creations.
 `flushEntityQueues()` drains creations and then deletions without advancing
 time. If both requests are pending, both callbacks may run. Each drain
 takes a snapshot so new requests of the same kind wait for the next drain.
-Keep component storage callbacks observational. Issuing commands while a
-column is being written throws. Use entity listeners to queue follow-up work.
+Keep component storage callbacks observational. Issuing commands while
+reserving a slot, validating component capacity or writing columns throws
+`StateError`. Use entity listeners to queue follow-up work. A rejected
+reservation outside a step leaves the slot available for the next request.
+
+A packed vector belongs to one slot at a time. Give each spawn a new
+instance or a clone. Reusing an attached instance during a commit throws
+and fails the world. A removed vector retains its final coordinates and
+can be attached again after removal.
 
 ## Migrating a loop outside a system
 

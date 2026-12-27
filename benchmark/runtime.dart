@@ -41,6 +41,21 @@ class Movement extends EntitySystem {
   Set<Type> get filterTypes => {Position, Velocity};
   int visits = 0;
 
+  Map<Type, ComponentListFactory> columns(int capacity) => {
+        Position: () =>
+            ContiguousSparseList<Position>(preallocateSize: capacity),
+        Velocity: () =>
+            ContiguousSparseList<Velocity>(preallocateSize: capacity),
+      };
+
+  Component position(int slot, double x, double y) => Position(slot, x, y);
+  Component velocity(double x, double y) => Velocity(x, y);
+
+  (int, double, double) readPosition(Entity id) {
+    final p = world.getComponent<Position>(id)!;
+    return (p.slot, p.x, p.y);
+  }
+
   @override
   void processEntity(
     Entity entity,
@@ -60,26 +75,34 @@ class Movement extends EntitySystem {
   }
 }
 
-void _run(int count, _Mode mode, bool reverse, Movement motion, String method) {
+/// The allocation probe and timed run must exercise identical commands.
+final class NumericWorkload {
+  NumericWorkload(this.advance, this.verify, this._motion, this.batch);
+  final void Function(int tick) advance;
+  final int Function(int ticks) verify;
+  final Movement _motion;
+  final int batch;
+
+  int get visits => _motion.visits;
+}
+
+NumericWorkload prepareWorkload(int count, Movement motion,
+    {bool churn = true, bool statistics = false}) {
   final components = ComponentManager(
     archetypeManagerFactory: ArchetypeManagerBigInt.new,
-    componentArrayFactories: {
-      Position: () =>
-          ContiguousSparseList<Position>(preallocateSize: count + 1),
-      Velocity: () =>
-          ContiguousSparseList<Velocity>(preallocateSize: count + 1),
-    },
+    componentArrayFactories: motion.columns(count + 1),
   );
   final world = World(components, EntityManager(components), [motion],
-      enableStats: mode == _Mode.statistics);
-  final batch = mode == _Mode.churn ? count ~/ 100 : 0;
+      enableStats: statistics);
+  final batch = churn ? count ~/ 100 : 0;
   Entity spawn(int slot, int birth) => world.createEntity([
-        Position(slot, birth.toDouble(), -birth.toDouble()),
-        Velocity((slot % 53 + 1).toDouble(), (slot % 31 - 16).toDouble()),
+        motion.position(slot, birth.toDouble(), -birth.toDouble()),
+        motion.velocity(
+            (slot % 53 + 1).toDouble(), (slot % 31 - 16).toDouble()),
       ]);
 
   // The fixed marker has no velocity. It should never enter the system.
-  final marker = world.createEntity([Position(-1, 0, 0)]);
+  final marker = world.createEntity([motion.position(-1, 0, 0)]);
   final ids = List.generate(count, (i) => spawn(i, 0));
   world.flushEntityQueues();
 
@@ -97,17 +120,16 @@ void _run(int count, _Mode mode, bool reverse, Movement motion, String method) {
     world.process(delta: _step);
   }
 
-  bool matchesPosition(Position p, int ticks) {
-    final slot = p.slot;
+  bool matchesPosition(int slot, double actualX, double actualY, int ticks) {
     final age = batch == 0 ? ticks : (ticks - 1 - slot ~/ batch) % 100 + 1;
     final birth = batch == 0 || age > ticks ? 0 : ticks - age + 1;
     final seconds = (birth == 0 ? ticks : age) * _step.inMicroseconds / 1e6;
     final x = birth + (slot % 53 + 1) * seconds;
     final y = -birth + (slot % 31 - 16) * seconds;
-    return p.x.isFinite &&
-        p.y.isFinite &&
-        (p.x - x).abs() <= 1e-8 &&
-        (p.y - y).abs() <= 1e-8;
+    return actualX.isFinite &&
+        actualY.isFinite &&
+        (actualX - x).abs() <= 1e-8 &&
+        (actualY - y).abs() <= 1e-8;
   }
 
   // Do not rely on asserts in AOT builds. Verify each slot independently of
@@ -117,7 +139,7 @@ void _run(int count, _Mode mode, bool reverse, Movement motion, String method) {
         world.frameCount != ticks ||
         world.worldTime != _step * ticks ||
         world.entityManager.entities.length != count + 1 ||
-        world.getComponent<Position>(marker)?.slot != -1) {
+        motion.readPosition(marker) != (-1, 0.0, 0.0)) {
       throw StateError('Mismatched world counters or marker at tick $ticks');
     }
   }
@@ -127,19 +149,28 @@ void _run(int count, _Mode mode, bool reverse, Movement motion, String method) {
     final seen = List.filled(count, false);
     int checksum = 0;
     for (final entity in motion.view) {
-      final p = world.getComponent<Position>(entity)!;
-      final slot = p.slot;
-      if (seen[slot] || entity != ids[slot] || !matchesPosition(p, ticks)) {
+      final (slot, x, y) = motion.readPosition(entity);
+      if (seen[slot] ||
+          entity != ids[slot] ||
+          !matchesPosition(slot, x, y, ticks)) {
         throw StateError(
             'Duplicate ID or wrong position at $slot, tick $ticks');
       }
       seen[slot] = true;
-      checksum += ((p.x - p.y) * 1e6).round();
+      checksum += ((x - y) * 1e6).round();
     }
     if (seen.contains(false)) throw StateError('Missing entity at tick $ticks');
     return checksum;
   }
 
+  return NumericWorkload(advance, verify, motion, batch);
+}
+
+void _run(int count, _Mode mode, bool reverse, Movement motion, String method) {
+  final workload = prepareWorkload(count, motion,
+      churn: mode == _Mode.churn, statistics: mode == _Mode.statistics);
+  final advance = workload.advance;
+  final verify = workload.verify;
   for (var i = 0; i < _warmup; i++) {
     advance(i);
   }
@@ -163,7 +194,7 @@ void _run(int count, _Mode mode, bool reverse, Movement motion, String method) {
     'mode': mode.name,
     'method': method,
     'movers': count,
-    'replacedPerStep': batch,
+    'replacedPerStep': workload.batch,
     'stepUs': _step.inMicroseconds,
     'warmup': _warmup,
     'samples': _samples,

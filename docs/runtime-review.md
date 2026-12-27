@@ -43,7 +43,7 @@ Use `EntityRef` across delays, `query2` for repeated component pairs and `commit
 | Ring Miner | One tug, a changing set of boulders, propulsion, drift, contact and cutter systems. A separate world updates and expires particles. | Commit fragments before the strike callback. Keep immutable rock geometry shared until cut. A cosmetic emission must never change cargo or collision results. |
 | [Dentity Asteroids example](../asteroids_app/lib/basic_components.dart) | A movement system binds position and velocity with `query2`. Other systems handle input, motion and gameplay. | Construct a fresh system for every world. Cache the query with that world and discard it on reset. |
 
-The two MegaSprite examples use the public 1.9.1-compatible system API. A local path override selects the revised implementation. Once the reviewed version is published, simplify their custom setup with `World.create` where the default capacity fits. Profile before changing the four-car loop. The two-column query is most valuable when many entities share a hot component pair.
+For a game like Pocket Rally, bind the car and driver columns once per system with `query2`. For a simulation like Ring Miner, use a committed view so that reading an asteroid does not trigger a spawn. Keep fragment creation and deletion in the simulation and flush before the renderer handles the cut.
 
 ## Improvements since PR #10
 
@@ -68,13 +68,18 @@ existing prefabs.
 
 A world still retains bucket metadata and column capacity at their high
 water marks. Systems with constantly changing combinations may benefit
-from measuring empty bucket counts. A packed numeric store would need
-separate evidence for field access, ordering, component replacement and
-churn before changing the current object model.
+from measuring empty bucket counts. The opt-in [packed vector path](../benchmark/NUMERIC.md)
+speeds up uniform motion but adds per-slot storage and slows individual field
+access. The [packed vector tests](../test/packed_vector_test.dart) cover ordering,
+holes, growth and replacement. Use ordinary components by default.
 
-## Release guidance
+## Dentity 2.0 migration
 
-The reviewed checkout changes behavior for unknown types, shared managers, mutations during a tick, validation of save data and statistics reset. Document these in migration notes and assess a major version before publishing. Keep the published dependency available for compatibility checks. Run the VM suite, examples, analyzer, API docs, a package dry run and at least one representative device workload before claiming performance on that device.
+Version 2.0 changes storage requirements, update order and save validation.
+Use the [migration checklist](../README.md#migration-guides) when upgrading.
+The [release checks](ci.md) cover the supported SDKs, consumers, API docs and
+package archive. The [numeric comparison](../benchmark/NUMERIC.md) reports
+desktop simulation timings. Profile each target device separately.
 
 ## Fixed findings
 
