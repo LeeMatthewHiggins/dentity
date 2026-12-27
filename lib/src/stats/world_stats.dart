@@ -32,7 +32,7 @@ class WorldStats {
 
   void reset() {
     entities.reset();
-    archetypes.reset();
+    // Active entity, queue and archetype sizes are live gauges.
     for (var system in _systems.values) {
       system.reset();
     }
@@ -44,9 +44,9 @@ class WorldStats {
     return WorldStatsSnapshot(
       entities: entities.snapshot(),
       archetypes: archetypes.snapshot(),
-      systems: Map.fromEntries(
+      systems: Map.unmodifiable(Map.fromEntries(
         _systems.entries.map((e) => MapEntry(e.key, e.value.snapshot())),
-      ),
+      )),
       frameCount: _frameCount,
       worldTime: _worldTime,
     );
@@ -57,7 +57,8 @@ class WorldStats {
     final buffer = StringBuffer();
     buffer.writeln('WorldStats:');
     buffer.writeln('  Frames: $_frameCount');
-    buffer.writeln('  World Time: ${_worldTime.inSeconds.toStringAsFixed(3)}s');
+    buffer.writeln(
+        '  World Time: ${(_worldTime.inMicroseconds / 1e6).toStringAsFixed(3)}s');
     buffer.writeln('  $entities');
     buffer.writeln('  $archetypes');
     if (_systems.isNotEmpty) {
@@ -90,7 +91,8 @@ class WorldStatsSnapshot {
     final buffer = StringBuffer();
     buffer.writeln('WorldStatsSnapshot:');
     buffer.writeln('  Frames: $frameCount');
-    buffer.writeln('  World Time: ${worldTime.inSeconds.toStringAsFixed(3)}s');
+    buffer.writeln(
+        '  World Time: ${(worldTime.inMicroseconds / 1e6).toStringAsFixed(3)}s');
     buffer.writeln('  $entities');
     buffer.writeln('  $archetypes');
     if (systems.isNotEmpty) {

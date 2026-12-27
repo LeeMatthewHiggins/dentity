@@ -1,65 +1,59 @@
-import 'dart:collection';
-
 import 'package:dentity/dentity.dart';
 
+/// A bit per registered type, including types beyond the machine word size.
 class ArchetypeManagerBigInt implements ArchetypeManagerInterface {
-  final HashMap<Type, int> _componentTypeToBitIndex;
-  final List<Type> _bitIndexToComponentType;
+  final Map<Type, int> _indices = {};
+  final List<Type> _types;
+  final List<BigInt> _bits = [];
 
   ArchetypeManagerBigInt(Iterable<Type> types)
-      : _componentTypeToBitIndex = HashMap(
-          equals: identical,
-          hashCode: identityHashCode,
-        ),
-        _bitIndexToComponentType = List.unmodifiable(types) {
-    for (var bitIndex = 0; bitIndex < _bitIndexToComponentType.length; bitIndex++) {
-      _componentTypeToBitIndex[_bitIndexToComponentType[bitIndex]] = bitIndex;
+      : _types = List.unmodifiable(types) {
+    for (var i = 0; i < _types.length; i++) {
+      final type = _types[i];
+      if (_indices.containsKey(type)) {
+        throw ArgumentError.value(type, 'types', 'Duplicate registration');
+      }
+      _indices[type] = i;
+      _bits.add(BigInt.one << i);
     }
   }
 
   @override
   Archetype getArchetype(Iterable<Type> componentTypes) {
-    BigInt bitset = BigInt.zero;
-    for (var componentType in componentTypes) {
-      final bitIndex = _componentTypeToBitIndex[componentType];
-      if (bitIndex != null) {
-        bitset |= BigInt.one << bitIndex;
+    var mask = BigInt.zero;
+    for (final type in componentTypes) {
+      final index = _indices[type];
+      if (index == null) {
+        throw ArgumentError.value(type, 'componentTypes', 'Unregistered type');
       }
+      mask |= _bits[index];
     }
-    return bitset;
+    return mask;
   }
 
   @override
   Iterable<Type> getComponentTypes(Archetype archetype) {
-    final archetypeBigInt = archetype as BigInt;
-    final componentTypes = <Type>[];
-    for (var bitIndex = 0; bitIndex < _bitIndexToComponentType.length; bitIndex++) {
-      if ((archetypeBigInt & (BigInt.one << bitIndex)) != BigInt.zero) {
-        componentTypes.add(_bitIndexToComponentType[bitIndex]);
-      }
-    }
-    return componentTypes;
+    final mask = archetype as BigInt;
+    return [
+      for (var i = 0; i < _types.length; i++)
+        if ((mask & _bits[i]) != BigInt.zero) _types[i]
+    ];
   }
 
   @pragma('vm:prefer-inline')
   @override
-  bool isSubtype(Archetype a, Archetype b) {
-    return (a as BigInt) & (b as BigInt) == b;
-  }
+  bool isSubtype(Archetype a, Archetype b) =>
+      ((a as BigInt) & (b as BigInt)) == b;
 
   @pragma('vm:prefer-inline')
   @override
-  bool isSupertype(Archetype a, Archetype b) {
-    return (a as BigInt) & (b as BigInt) == a;
-  }
+  bool isSupertype(Archetype a, Archetype b) => isSubtype(b, a);
 
   @override
-  bool matches(Iterable<Type> componentTypes) {
-    final archetype = getArchetype(componentTypes);
-    return archetype == getArchetype(componentTypes);
-  }
+  bool matches(Iterable<Type> componentTypes) =>
+      componentTypes.every(_indices.containsKey);
 
   @pragma('vm:prefer-inline')
   @override
-  int? getTypeIndex(Type type) => _componentTypeToBitIndex[type];
+  int? getTypeIndex(Type type) => _indices[type];
 }

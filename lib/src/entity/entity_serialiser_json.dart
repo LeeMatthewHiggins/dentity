@@ -19,6 +19,9 @@ class EntitySerialiserJson extends EntitySerialiser {
       if (component is Map<String, dynamic>) {
         final type = component[typeField];
         if (type is String && type.isNotEmpty) {
+          if (componentMap.containsKey(type)) {
+            throw ArgumentError('Duplicate component tag $type');
+          }
           componentMap[type] = component;
         } else {
           throw ArgumentError('Component missing or invalid $typeField field');
@@ -36,17 +39,22 @@ class EntitySerialiserJson extends EntitySerialiser {
   Iterable<ComponentRepresentation> deserializeEntityComponents(
     EntityRepresentation data,
   ) {
-    if (data is Map<String, dynamic>) {
-      final components = data[componentsField];
-      if (components is Map<String, dynamic>) {
-        return components.values.map((e) => e as ComponentRepresentation);
-      } else {
-        throw ArgumentError(
-            'Invalid entity representation: expected Map<String, Map<String, dynamic>> got ${components.runtimeType}');
-      }
-    } else {
-      throw ArgumentError(
-          'Invalid entity representation: expected Map<String, dynamic>');
+    if (data is! Map<String, dynamic> || data[componentsField] is! Map) {
+      throw ArgumentError('Expected an entity with a $componentsField map');
     }
+    final components = data[componentsField] as Map;
+    final result = <ComponentRepresentation>[];
+    for (final entry in components.entries) {
+      final tag = entry.key;
+      final component = entry.value;
+      if (tag is! String ||
+          tag.isEmpty ||
+          component is! Map<String, dynamic> ||
+          component[typeField] != tag) {
+        throw ArgumentError('Component key must match its $typeField string');
+      }
+      result.add(component);
+    }
+    return result;
   }
 }

@@ -5,6 +5,7 @@ class SimpleSparseList<T> extends SparseList<T> {
 
   @override
   void operator []=(int index, T component) {
+    if (index < 0) throw RangeError.value(index, 'index');
     _data[index] = component;
   }
 

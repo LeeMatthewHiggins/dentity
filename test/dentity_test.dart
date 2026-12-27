@@ -258,8 +258,8 @@ void main() {
         world.entityManager.addObserver(observer);
         final entity = world.createEntity({Position(0, 0), Velocity(1, 1)});
 
-        world.addComponents(entity, {OtherComponent()});
         world.process();
+        world.addComponents(entity, {OtherComponent()});
         world.destroyEntity(entity);
         world.process();
 

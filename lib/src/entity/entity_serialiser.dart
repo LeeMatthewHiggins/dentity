@@ -3,11 +3,11 @@ import 'package:dentity/dentity.dart';
 typedef EntityRepresentation = Object;
 
 abstract class EntitySerialiser {
-  final EntityManager _entityManager;
+  final EntityManager entityManager;
   late final EntityComponentsSerializer componentsSerializer;
 
   EntitySerialiser(
-    this._entityManager,
+    this.entityManager,
     Map<Type, ComponentSerializer> serializers,
   ) {
     componentsSerializer = EntityComponentsSerializer(
@@ -16,7 +16,11 @@ abstract class EntitySerialiser {
   }
 
   EntityRepresentation serializeEntity(Entity entity) {
-    final components = _entityManager.componentManager.getComponents(entity);
+    if (!entityManager.hasEntity(entity)) {
+      throw StateError(
+          'Cannot serialize entity $entity before creation or after removal');
+    }
+    final components = entityManager.componentManager.getComponents(entity);
     final serialisedComponents =
         componentsSerializer.serializeComponents(components);
     return serializeEntityComponents(entity, serialisedComponents);
@@ -31,10 +35,27 @@ abstract class EntitySerialiser {
     EntityRepresentation data,
   );
 
-  Entity deserializeEntity(EntityRepresentation data) {
-    final components = componentsSerializer.deserializeComponents(
+  /// Decode components without allocating an entity ID or altering the world.
+  List<Component> decodeEntity(EntityRepresentation data) {
+    final registered = entityManager.componentManager.componentTypes;
+    final types = <Type>{};
+    final components = <Component>[];
+    for (final component in componentsSerializer.deserializeComponents(
       deserializeEntityComponents(data),
-    );
-    return _entityManager.createEntity(components);
+    )) {
+      final type = component.runtimeType;
+      if (!registered.contains(type)) {
+        throw ArgumentError('Unregistered component type $type');
+      }
+      if (!types.add(type)) {
+        throw ArgumentError('Duplicate component type $type');
+      }
+      components.add(component);
+    }
+    return components;
   }
+
+  /// Queue a new entity. Flush the world before reading its components.
+  Entity deserializeEntity(EntityRepresentation data) =>
+      entityManager.createEntity(decodeEntity(data));
 }

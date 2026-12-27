@@ -1,3 +1,8 @@
+/// An entity component system for Dart and Flutter.
+///
+/// Create a [World] with World.create, register concrete component types
+/// and call World.process from the simulation clock. An [EntityView] tracks
+/// live IDs. [Query2] binds two component columns for repeated updates.
 library;
 
 export 'src/component/component.dart';
