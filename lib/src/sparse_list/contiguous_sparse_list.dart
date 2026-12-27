@@ -1,22 +1,42 @@
-import 'package:dentity/dentity.dart';
+import 'dart:typed_data';
+
+import 'sparse_list.dart';
 
 const int _defaultPreallocateSize = 16384;
 const int _defaultGrowStep = 8192;
 
+/// Direct indexing with an independent set of occupied IDs.
+///
+/// A positive `growStep` is the allocation unit. Growth doubles capacity
+/// when possible, rounding up to a whole unit. Use zero for fixed storage.
 class ContiguousSparseList<T> extends SparseList<T> {
   late List<T?> _data;
-  late Set<int> _indices;
+  // Intrusive insertion order: slot zero is the list head/tail. Entity n
+  // occupies slot n + 1. Links avoid hash-table rebuilds during recycling.
+  late Uint32List _next;
+  late Uint32List _previous;
+  int _size = 0;
+  int _revision = 0;
+  bool _occupied(int slot) => _next[slot] != 0 || _previous[0] == slot;
+
   final int _growStep;
 
   ContiguousSparseList({
     int preallocateSize = _defaultPreallocateSize,
     int growStep = _defaultGrowStep,
   }) : _growStep = growStep {
-    _data = List<T?>.filled(preallocateSize, null, growable: false);
-    _indices = Set<int>.identity();
+    RangeError.checkNotNegative(growStep, 'growStep');
+    RangeError.checkNotNegative(preallocateSize, 'preallocateSize');
+    _data = List<T?>.filled(preallocateSize, null);
+    _next = Uint32List(preallocateSize + 1);
+    _previous = Uint32List(preallocateSize + 1);
   }
 
-  void _ensureCapacity(int index) {
+  /// Reserve the slot for [index] without adding an item.
+  ///
+  /// Throws [StateError] if fixed storage cannot accommodate this ID.
+  void ensureCapacity(int index) {
+    if (index < 0) throw RangeError.value(index, 'index');
     if (index < _data.length) return;
 
     if (_growStep == 0) {
@@ -27,63 +47,78 @@ class ContiguousSparseList<T> extends SparseList<T> {
       );
     }
 
-    final requiredSize = index + 1;
-    final newSize = ((requiredSize / _growStep).ceil() * _growStep).toInt();
-    final newData = List<T?>.filled(newSize, null, growable: false);
-
-    for (var i = 0; i < _data.length; i++) {
-      newData[i] = _data[i];
-    }
-
-    _data = newData;
+    final doubled = _data.length * 2;
+    final last = index < doubled ? doubled - 1 : index;
+    final newSize = (last ~/ _growStep + 1) * _growStep;
+    if (newSize <= index) throw RangeError.value(index, 'index');
+    _next = Uint32List(newSize + 1)..setAll(0, _next);
+    _previous = Uint32List(newSize + 1)..setAll(0, _previous);
+    _data = List<T?>.filled(newSize, null)..setRange(0, _data.length, _data);
   }
 
   @pragma('vm:prefer-inline')
   @override
   void operator []=(int index, T component) {
-    _ensureCapacity(index);
+    if (index >= _data.length) ensureCapacity(index);
     _data[index] = component;
-    _indices.add(index);
+    final slot = index + 1;
+    if (_occupied(slot)) return;
+    final tail = _previous[0];
+    _next[tail] = slot;
+    _previous[slot] = tail;
+    _previous[0] = slot;
+    _size++;
+    _revision++;
   }
 
   @pragma('vm:prefer-inline')
   @override
   T? operator [](int index) {
-    if (index >= _data.length) return null;
+    if (index < 0 || index >= _data.length) return null;
     return _data[index];
   }
 
   @override
   void remove(int index) {
-    if (index < _data.length) {
-      _data[index] = null;
-      _indices.remove(index);
+    if (index < 0 || index >= _data.length) return;
+    final slot = index + 1;
+    if (!_occupied(slot)) return;
+    _next[_previous[slot]] = _next[slot];
+    _previous[_next[slot]] = _previous[slot];
+    _next[slot] = _previous[slot] = 0;
+    _data[index] = null;
+    _size--;
+    _revision++;
+  }
+
+  @override
+  Iterable<int> get indices sync* {
+    final revision = _revision;
+    for (var slot = _next[0]; slot != 0; slot = _next[slot]) {
+      yield slot - 1;
+      if (_revision != revision) throw ConcurrentModificationError(this);
     }
   }
 
   @override
-  Iterable<int> get indices => _indices;
-
-  @override
-  Iterable<T> get values => _indices.map((index) => _data[index]!);
+  Iterable<T> get values => indices.map((index) => _data[index] as T);
 
   @override
   void clear() {
-    for (final index in _indices) {
-      _data[index] = null;
+    while (_size > 0) {
+      remove(_next[0] - 1);
     }
-    _indices.clear();
   }
 
   @override
   Iterator<T> get iterator => values.iterator;
 
   @override
-  int get length => _indices.length;
+  int get length => _size;
 
   @override
   bool contains(Object? element) {
-    for (final index in _indices) {
+    for (final index in indices) {
       if (_data[index] == element) return true;
     }
     return false;
@@ -105,4 +140,7 @@ class ContiguousSparseList<T> extends SparseList<T> {
   String toString() => values.toString();
 
   int get capacity => _data.length;
+
+  /// Whether IDs at or above [capacity] cannot be stored.
+  bool get isFixedLength => _growStep == 0;
 }

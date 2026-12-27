@@ -1,8 +1,8 @@
-import 'package:dentity/src/archetype/archetype.dart';
-import 'package:dentity/src/entity/entity.dart';
-import 'package:dentity/src/sparse_list/sparse_list.dart';
+part of '../world/world.dart';
 
+/// Data stored by concrete runtime type. Queries never call [compareTo].
 abstract class Component extends Object implements Comparable {
+  /// Copy this component for a clone or prefab. Copy mutable children too.
   Component clone();
 }
 
@@ -38,10 +38,10 @@ abstract class ComponentManagerInterface
 
 class ComponentManager
     implements ComponentManagerInterface, ComponentManagerListener {
+  static final _owners = Expando<bool>();
   final Map<Type, SparseList<Component>> _componentArrays = {};
   late final List<SparseList<Component>?> _indexedComponentArrays;
   final Map<Type, int> _typeIndexCache = {};
-  late final Map<Type, ComponentListFactory> _componentArrayFactories;
   late ArchetypeManagerInterface _archetypeManager;
   ArchetypeManagerInterface get archetypeManager => _archetypeManager;
   final List<ComponentManagerListener> _observers = [];
@@ -51,17 +51,20 @@ class ComponentManager
     required ArchetypeManagerInterface Function(Iterable<Type>)
         archetypeManagerFactory,
   }) {
-    _componentArrayFactories = componentArrayFactories;
-    _archetypeManager = archetypeManagerFactory(_componentArrayFactories.keys);
+    _archetypeManager = archetypeManagerFactory(componentArrayFactories.keys);
 
-    final maxIndex = _componentArrayFactories.keys
+    final maxIndex = componentArrayFactories.keys
         .map((type) => _archetypeManager.getTypeIndex(type) ?? -1)
         .fold<int>(-1, (max, index) => index > max ? index : max);
 
     _indexedComponentArrays = List.filled(maxIndex + 1, null);
 
-    for (var entry in _componentArrayFactories.entries) {
+    for (var entry in componentArrayFactories.entries) {
       final list = entry.value();
+      if (_owners[list] == true || list.isNotEmpty) {
+        throw ArgumentError('Provide a fresh, empty column for ${entry.key}');
+      }
+      _owners[list] = true;
       _componentArrays[entry.key] = list;
       final index = _archetypeManager.getTypeIndex(entry.key);
       if (index != null) {
@@ -71,8 +74,11 @@ class ComponentManager
     }
   }
 
+  /// Direct access to a registered component column, or null if unregistered.
+  /// Use this column for reads. Structural writes must go through the entity
+  /// manager to update live views and keep changes safe during system runs.
   @pragma('vm:prefer-inline')
-  SparseList<Component>? _getComponentArray(Type type) {
+  SparseList<Component>? getComponentArray(Type type) {
     final index = _archetypeManager.getTypeIndex(type);
     if (index != null && index < _indexedComponentArrays.length) {
       return _indexedComponentArrays[index];
@@ -101,11 +107,11 @@ class ComponentManager
   @pragma('vm:prefer-inline')
   @override
   Component? getComponentByType(Type componentType, Entity entity) =>
-      _getComponentArray(componentType)?[entity];
+      getComponentArray(componentType)?[entity];
 
   @override
   Iterable<T> getComponentsOfType<T extends Component>() {
-    final componentArray = _getComponentArray(T);
+    final componentArray = getComponentArray(T);
     if (componentArray == null) {
       return [];
     }
@@ -118,34 +124,84 @@ class ComponentManager
   @pragma('vm:prefer-inline')
   @override
   bool hasComponentByType(Entity entity, Type type) =>
-      _getComponentArray(type)?[entity] != null;
+      getComponentArray(type)?[entity] != null;
 
   @pragma('vm:prefer-inline')
   @override
   bool hasComponent<T>(Entity entity) => hasComponentByType(entity, T);
 
-  @override
-  void addComponents(Entity entity, Iterable<Component> components) {
-    for (var component in components) {
-      final factory = _componentArrayFactories[component.runtimeType];
-      if (factory == null) {
+  /// Check an entire batch before changing any component values. Fixed-size
+  /// contiguous stores reject out-of-range IDs before another store can write.
+  void validateComponents(Entity entity, Iterable<Component> components) {
+    if (entity < 0) throw RangeError.value(entity, 'entity');
+    for (final component in components) {
+      final array = _componentArrays[component.runtimeType];
+      if (array == null) {
         throw ArgumentError(
             'No factory found for component type ${component.runtimeType}');
       }
-      final componentType = component.runtimeType;
-      final previousComponent = _componentArrays[componentType]?[entity];
-      _componentArrays[componentType]?[entity] = component;
-      if (previousComponent != null) {
-        onComponentReplaced(entity, previousComponent, component);
+      if (array is ContiguousSparseList<Component> &&
+          entity >= array.capacity) {
+        array.ensureCapacity(entity);
+      }
+    }
+  }
+
+  @override
+  void addComponents(Entity entity, Iterable<Component> components) {
+    final batch = components is List<Component>
+        ? components
+        : components.toList(growable: false);
+    validateComponents(entity, batch);
+    _writeComponents(entity, batch);
+  }
+
+  // No prior value is needed in default storage without listeners.
+  void _writeDirect(Entity id, List<Component> batch) {
+    if (_observers.isNotEmpty) return _writeComponents(id, batch);
+    for (var i = 0; i < batch.length; i++) {
+      final component = batch[i];
+      _componentArrays[component.runtimeType]![id] = component;
+    }
+  }
+
+  // The entity manager preflights the entire batch before queueing it.
+  void _writeComponents(Entity entity, List<Component> batch) {
+    for (final component in batch) {
+      final array = _componentArrays[component.runtimeType]!;
+      final previous = array[entity];
+      array[entity] = component;
+      if (previous != null) {
+        onComponentReplaced(entity, previous, component);
       } else {
         onComponentAdded(entity, component);
       }
     }
   }
 
+  List<SparseList<Component>> _columnsFor(Archetype mask) {
+    final types = _archetypeManager.getComponentTypes(mask).toSet();
+    // Preserve registration order for component observers, even when a
+    // custom archetype manager returns types in a different order.
+    return [
+      for (final entry in _componentArrays.entries)
+        if (types.contains(entry.key)) entry.value
+    ];
+  }
+
   @override
-  void removeAllComponents(Entity entity) {
-    for (var componentArray in _componentArrays.values) {
+  void removeAllComponents(Entity entity) =>
+      _clearColumns(entity, _componentArrays.values);
+
+  void _clearOccupied(Entity id, List<SparseList<Component>> columns) {
+    if (_observers.isNotEmpty) return _clearColumns(id, columns);
+    for (var i = 0; i < columns.length; i++) {
+      columns[i].remove(id);
+    }
+  }
+
+  void _clearColumns(Entity entity, Iterable<SparseList<Component>> columns) {
+    for (final componentArray in columns) {
       final component = componentArray[entity];
       if (component == null) {
         continue;
@@ -157,11 +213,19 @@ class ComponentManager
 
   @override
   void removeComponentsByType(Entity entity, Iterable<Type> componentTypes) {
-    for (var componentType in componentTypes) {
-      final componentArray = _getComponentArray(componentType);
-      if (componentArray == null) {
-        throw ArgumentError('Component type not found in entity ($entity)');
+    final types =
+        componentTypes is Set<Type> ? componentTypes : componentTypes.toSet();
+    for (final type in types) {
+      if (!_componentArrays.containsKey(type)) {
+        throw ArgumentError('No component store for $type');
       }
+    }
+    _removeValidated(entity, types);
+  }
+
+  void _removeValidated(Entity entity, Iterable<Type> types) {
+    for (final type in types) {
+      final componentArray = _componentArrays[type]!;
       final component = componentArray[entity];
       if (component == null) {
         continue;
@@ -173,7 +237,7 @@ class ComponentManager
 
   @override
   void removeComponentByType<T extends Component>(Entity entity) {
-    final componentArray = _getComponentArray(T);
+    final componentArray = getComponentArray(T);
     if (componentArray == null) {
       throw ArgumentError('Component type not found in entity ($entity)');
     }

@@ -1,3 +1,44 @@
+## 2.0.0
+
+### Upgrading from 1.x
+
+Read the [migration guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/README.md#migration-guides)
+before upgrading. The existing world constructor and component model remain available.
+
+- **Breaking**. Each world requires fresh managers, systems and empty storage.
+  Register all filtered types. Direct implementations of `SparseList<T>` must
+  expose `Type get elementType => T;`. Import `package:dentity/dentity.dart`.
+- **Breaking**. Systems now commit membership changes at system boundaries.
+  Nested steps and explicit flushes inside a step throw. Rebuild after a
+  failed update. See the [lifecycle guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/lifecycle.md).
+- **Breaking**. Codecs snapshot registrations, validate JSON tags and reject
+  ambiguous or incorrectly typed decoders. World loads call `decodeEntity`
+  to check all records before queueing creations.
+- Statistics resets preserve live counts. Filtered systems report matching
+  entities at entry.
+
+### New APIs
+
+- Build a world with `World.create` or choose each store with `WorldBuilder`.
+  Bind a typed `column<T>()` or `query2<A, B>()` once and reuse it.
+- Capture an `EntityRef` for [delayed work](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/example/safe_updates.dart).
+  Inspect committed membership with `committedView` and batch structural
+  changes outside systems with `World.edit`.
+- Update two packed vector columns with `packedQuery2<A, B>().addScaled(dt)`.
+  See the [moving ship](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/example/packed_vectors.dart).
+- Restore linked entities by application key with `VersionedWorldCodec`.
+  The original append codec remains available.
+
+### Performance and fixes
+
+- Reduced temporary allocations during entity replacement and preserved
+  request order. Cached queries only inspect newly discovered buckets.
+- Fixed lost components after edits, pending spawn changes, clone and prefab
+  snapshots, deletion in worlds without systems and slot reuse across types.
+- Corrected sparse storage growth, nullable entries and custom view membership.
+- Added [verified workloads](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/benchmark/NUMERIC.md) for movement, replacement
+  and mixed simulations. Moved Mockito to development dependencies.
+
 ## 1.9.1
 
 **Documentation Updates**

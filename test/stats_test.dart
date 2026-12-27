@@ -85,9 +85,13 @@ void main() {
       );
 
       expect(movementSystem.callCount, equals(3));
-      expect(movementSystem.averageTimeMs, greaterThan(0));
-      expect(movementSystem.minTime.inMicroseconds, greaterThan(0));
-      expect(movementSystem.maxTime.inMicroseconds, greaterThan(0));
+      // A very short system can finish inside one timer tick.
+      expect(movementSystem.totalEntitiesProcessed, 30);
+      expect(movementSystem.minTime, lessThanOrEqualTo(movementSystem.maxTime));
+      expect(
+          movementSystem.averageTimeMicros,
+          inInclusiveRange(movementSystem.minTime.inMicroseconds,
+              movementSystem.maxTime.inMicroseconds));
     });
 
     test('archetype stats are tracked', () {
@@ -170,7 +174,8 @@ void main() {
       world.stats!.reset();
 
       expect(world.stats!.entities.totalCreated, equals(0));
-      expect(world.stats!.entities.activeCount, equals(0));
+      // Reset the measurement window without losing the five live entities.
+      expect(world.stats!.entities.activeCount, equals(5));
       expect(world.stats!.frameCount, equals(0));
     });
 

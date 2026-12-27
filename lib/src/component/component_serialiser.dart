@@ -1,4 +1,4 @@
-import 'package:dentity/dentity.dart';
+import '../world/world.dart';
 
 typedef ComponentRepresentation = Object;
 
@@ -12,12 +12,16 @@ abstract class ComponentSerializer<T> {
 class EntityComponentsSerializer {
   final Map<Type, ComponentSerializer> _serializers;
 
-  EntityComponentsSerializer(this._serializers);
+  /// Snapshot the registrations so reads and writes use the same codecs.
+  EntityComponentsSerializer(Map<Type, ComponentSerializer> serializers)
+      : _serializers = Map.unmodifiable(serializers);
 
+  /// A missing serializer or a null result marks a transient component.
   ComponentRepresentation? serializeComponent(Component component) {
     final serializer = _serializers[component.runtimeType];
-    if (serializer == null) {
-      return null;
+    if (serializer == null) return null;
+    if (!serializer.canSerialize(component)) {
+      throw ArgumentError('Serializer rejected ${component.runtimeType}');
     }
     return serializer.serialize(component);
   }
@@ -30,12 +34,27 @@ class EntityComponentsSerializer {
         .cast<ComponentRepresentation>();
   }
 
+  /// Exactly one serializer must accept the input. Its output must have
+  /// the concrete component type used as its registration key.
   Component deserializeComponent(ComponentRepresentation data) {
-    final serializer = _serializers.values.firstWhere(
-      (entry) => entry.canDeserialize(data),
-      orElse: () => throw ArgumentError('No serializer found for $data'),
-    );
-    return serializer.deserialize(data);
+    MapEntry<Type, ComponentSerializer>? match;
+    for (final entry in _serializers.entries) {
+      if (!entry.value.canDeserialize(data)) continue;
+      if (match != null) {
+        throw ArgumentError(
+            'Both ${match.key} and ${entry.key} serializers accepted the input');
+      }
+      match = entry;
+    }
+    if (match == null) {
+      throw ArgumentError('No serializer found for $data');
+    }
+    final result = match.value.deserialize(data);
+    if (result is! Component || result.runtimeType != match.key) {
+      throw ArgumentError(
+          'Expected a ${match.key} component, got ${result.runtimeType}');
+    }
+    return result;
   }
 
   Iterable<Component> deserializeComponents(

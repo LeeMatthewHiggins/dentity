@@ -1,10 +1,11 @@
-import 'package:dentity/dentity.dart';
+import 'sparse_list.dart';
 
 class SimpleSparseList<T> extends SparseList<T> {
   final Map<int, T> _data = {};
 
   @override
   void operator []=(int index, T component) {
+    if (index < 0) throw RangeError.value(index, 'index');
     _data[index] = component;
   }
 

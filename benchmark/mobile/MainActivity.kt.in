@@ -1,0 +1,22 @@
+package dev.megasprite.bench.dentity_mixed_probe
+
+import android.view.WindowManager
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        val keepScreenOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        MethodChannel(messenger, "dentity/profile").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "begin" -> window.addFlags(keepScreenOn)
+                "end" -> window.clearFlags(keepScreenOn)
+                else -> return@setMethodCallHandler result.notImplemented()
+            }
+            result.success(null)
+        }
+    }
+}

@@ -32,7 +32,7 @@ class WorldStats {
 
   void reset() {
     entities.reset();
-    archetypes.reset();
+    // Active entity, queue and archetype sizes are live gauges.
     for (var system in _systems.values) {
       system.reset();
     }
@@ -44,30 +44,17 @@ class WorldStats {
     return WorldStatsSnapshot(
       entities: entities.snapshot(),
       archetypes: archetypes.snapshot(),
-      systems: Map.fromEntries(
+      systems: Map.unmodifiable(Map.fromEntries(
         _systems.entries.map((e) => MapEntry(e.key, e.value.snapshot())),
-      ),
+      )),
       frameCount: _frameCount,
       worldTime: _worldTime,
     );
   }
 
   @override
-  String toString() {
-    final buffer = StringBuffer();
-    buffer.writeln('WorldStats:');
-    buffer.writeln('  Frames: $_frameCount');
-    buffer.writeln('  World Time: ${_worldTime.inSeconds.toStringAsFixed(3)}s');
-    buffer.writeln('  $entities');
-    buffer.writeln('  $archetypes');
-    if (_systems.isNotEmpty) {
-      buffer.writeln('  Systems:');
-      for (var system in _systems.values) {
-        buffer.writeln('    $system');
-      }
-    }
-    return buffer.toString();
-  }
+  String toString() => _describeStats('WorldStats', frameCount, worldTime,
+      entities, archetypes, _systems.values);
 }
 
 class WorldStatsSnapshot {
@@ -86,19 +73,24 @@ class WorldStatsSnapshot {
   });
 
   @override
-  String toString() {
-    final buffer = StringBuffer();
-    buffer.writeln('WorldStatsSnapshot:');
-    buffer.writeln('  Frames: $frameCount');
-    buffer.writeln('  World Time: ${worldTime.inSeconds.toStringAsFixed(3)}s');
-    buffer.writeln('  $entities');
-    buffer.writeln('  $archetypes');
-    if (systems.isNotEmpty) {
-      buffer.writeln('  Systems:');
-      for (var system in systems.values) {
-        buffer.writeln('    $system');
-      }
+  String toString() => _describeStats('WorldStatsSnapshot', frameCount,
+      worldTime, entities, archetypes, systems.values);
+}
+
+String _describeStats(String label, int frameCount, Duration worldTime,
+    Object entities, Object archetypes, Iterable<Object> systems) {
+  final buffer = StringBuffer();
+  buffer.writeln('$label:');
+  buffer.writeln('  Frames: $frameCount');
+  buffer.writeln(
+      '  World Time: ${(worldTime.inMicroseconds / 1e6).toStringAsFixed(3)}s');
+  buffer.writeln('  $entities');
+  buffer.writeln('  $archetypes');
+  if (systems.isNotEmpty) {
+    buffer.writeln('  Systems:');
+    for (final system in systems) {
+      buffer.writeln('    $system');
     }
-    return buffer.toString();
   }
+  return buffer.toString();
 }

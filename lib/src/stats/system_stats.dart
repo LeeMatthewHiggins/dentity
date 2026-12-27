@@ -3,7 +3,7 @@ class SystemStats {
   int _callCount = 0;
   int _totalEntitiesProcessed = 0;
   Duration _totalTime = Duration.zero;
-  Duration _minTime = Duration(days: 365);
+  Duration _minTime = Duration.zero;
   Duration _maxTime = Duration.zero;
 
   SystemStats(this.name);
@@ -23,7 +23,7 @@ class SystemStats {
     _callCount++;
     _totalEntitiesProcessed += entitiesProcessed;
     _totalTime += duration;
-    if (duration < _minTime) {
+    if (_callCount == 1 || duration < _minTime) {
       _minTime = duration;
     }
     if (duration > _maxTime) {
@@ -35,7 +35,7 @@ class SystemStats {
     _callCount = 0;
     _totalEntitiesProcessed = 0;
     _totalTime = Duration.zero;
-    _minTime = Duration(days: 365);
+    _minTime = Duration.zero;
     _maxTime = Duration.zero;
   }
 
@@ -45,7 +45,7 @@ class SystemStats {
       callCount: _callCount,
       totalEntitiesProcessed: _totalEntitiesProcessed,
       totalTime: _totalTime,
-      minTime: _minTime == Duration(days: 365) ? Duration.zero : _minTime,
+      minTime: _minTime,
       maxTime: _maxTime,
     );
   }

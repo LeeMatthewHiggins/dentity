@@ -10,7 +10,6 @@ import 'package:test/test.dart';
 import 'dentity_test.mocks.dart';
 
 @GenerateMocks([EntityManagerListener])
-
 World createWorldWithoutSystems() {
   final componentManager = ComponentManager(
     archetypeManagerFactory: (types) => ArchetypeManagerBigInt(types),
@@ -258,8 +257,8 @@ void main() {
         world.entityManager.addObserver(observer);
         final entity = world.createEntity({Position(0, 0), Velocity(1, 1)});
 
-        world.addComponents(entity, {OtherComponent()});
         world.process();
+        world.addComponents(entity, {OtherComponent()});
         world.destroyEntity(entity);
         world.process();
 

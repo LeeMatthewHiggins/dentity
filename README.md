@@ -1,583 +1,342 @@
+# Dentity
 
-# Dentity - Entity-Component-System Framework
+Dentity is an entity component system for Dart and Flutter. Each entity has an integer ID. Components hold the data, and systems update matching entities in the order you choose.
 
-`Dentity` is a powerful and flexible Entity-Component-System (ECS) framework for Dart applications. This README provides examples and documentation to help you get started with the `Dentity` package.
-
-## Live Demos
-
-Try out Dentity in your browser:
-
-- **[Asteroids Game](https://leematthewhiggins.github.io/dentity/asteroids/)** - Complete game demonstrating ECS patterns with collision detection, shield system, and scoring
-- **[Performance Benchmarks](https://leematthewhiggins.github.io/dentity/benchmark/)** - Real-time performance visualization with industry-standard metrics
-
-## Introduction
-
-Dentity is an Entity-Component-System (ECS) framework for Dart and Flutter applications. It provides:
-
-- **List-Based Component Indexing** - Direct array access for component lookups
-- **Type-Safe APIs** - Generic methods for compile-time type checking
-- **Flexible Archetypes** - Efficient entity filtering and querying
-- **Production Ready** - Powers real games and applications (see the [Asteroids demo](https://leematthewhiggins.github.io/dentity/asteroids/))
-
-This documentation demonstrates how to use Dentity to create ECS-based applications, with examples showing how entities with `Position` and `Velocity` components are updated by systems.
+[Play Asteroids](https://leematthewhiggins.github.io/dentity/asteroids/) · [Explore the benchmarks](https://leematthewhiggins.github.io/dentity/benchmark/) · [API reference](https://pub.dev/documentation/dentity/latest/) · [Upgrade from 1.x](#migration-guides)
 
 ## Installation
 
-Add the following to your `pubspec.yaml` file:
+Dentity 2 requires Dart 3.4.3 or later in the Dart 3 series. It has no
+runtime dependencies. Add it from the root of a Dart project.
 
-```yaml
-dependencies:
-  dentity: ^1.9.1
+```sh
+dart pub add dentity
 ```
 
-**Note:** If upgrading from 1.8.x or earlier, see the [Migration Guides](#migration-guides) at the bottom of this document.
+For Flutter, run `flutter pub add dentity`. Import
+`package:dentity/dentity.dart` in either project. If you are upgrading,
+set the dependency to `dentity: ^2.0.0` and read the
+[migration guide](#migration-guides) before running your tests.
 
-Then, run the following command to install the package:
+### Try the examples
 
-```bash
-dart pub get
-```
+From a [source checkout](https://github.com/LeeMatthewHiggins/dentity/tree/v2.0.0),
+run `dart pub get` once, then pick an example.
 
-## Creating Components
+| Command | What it demonstrates |
+| --- | --- |
+| `dart run example/dentity_example.dart` | Move an entity and restore its position from JSON. |
+| `dart run example/safe_updates.dart` | Handle a delayed hit after an ID is reused or the scene resets. |
+| `dart run example/packed_vectors.dart` | Move a ship with packed vectors while a beacon stays still. |
 
-Components are the data containers that represent different aspects of an entity. In this example, we define `Position` and `Velocity` components.
+## Move an entity
+
+Start with the concrete component types that the world can store. Here a moving object starts at 2 and travels 12 units per second. After a quarter second its position is 5.
 
 ```dart
+import 'package:dentity/dentity.dart';
+
 class Position extends Component {
+  Position(this.x);
   double x;
-  double y;
-
-  Position(this.x, this.y);
 
   @override
-  Position clone() => Position(x, y);
+  Position clone() => Position(x);
 
   @override
-  int compareTo(other) {
-    if (other is Position) {
-      return x.compareTo(other.x) + y.compareTo(other.y);
-    }
-    return -1;
-  }
+  int compareTo(covariant Position other) => x.compareTo(other.x);
 }
 
 class Velocity extends Component {
-  double x;
-  double y;
+  Velocity(this.dx);
+  final double dx;
 
-  Velocity(this.x, this.y);
+  @override
+  Velocity clone() => Velocity(dx);
+
+  @override
+  int compareTo(covariant Velocity other) => dx.compareTo(other.dx);
+}
+
+class Move extends System {
+  late final movers = world.query2<Position, Velocity>();
+
+  @override
+  void process(Duration delta) {
+    final seconds = delta.inMicroseconds / Duration.microsecondsPerSecond;
+    movers.forEach((id, p, v) => p.x += v.dx * seconds);
+  }
+}
+
+void main() {
+  final world = World.create(
+    components: [Position, Velocity],
+    systems: [Move()],
+    enableStats: true,
+  );
+  final id = world.createEntity([Position(2), Velocity(12)]);
+  world.process(delta: const Duration(milliseconds: 250));
+  final x = world.getComponent<Position>(id)!.x;
+  if (x != 5) throw StateError('Incorrect movement');
+  print('Position after 250 ms is $x');
+}
+```
+
+Use `World.create` for common components. Each type gets a contiguous column.
+Set `initialCapacity` to reserve slots up front.
+
+### Choose storage per component
+
+Use `WorldBuilder` when only a few entities need a particular component.
+Here every entity has a position, but only moving entities need a velocity.
+
+```dart
+final builder = WorldBuilder()
+  ..register<Position>()
+  ..register<Velocity>(storage: SimpleSparseList<Velocity>.new);
+final world = builder.build(systems: [Move()]);
+final positions = world.column<Position>();
+final id = world.createEntity([Position(3)]);
+world.flushEntityQueues();
+positions[id]!.x += 2;
+```
+
+A column follows growth, replacement and ID reuse. You can update a field
+through it. Change membership through the world. Each factory must return
+a fresh, empty store of its registered type. The builder rejects duplicate
+types and incorrectly narrowed stores before gameplay. Reuse the builder
+when rebuilding a scene and supply fresh systems on each call.
+
+## Choose a query
+
+| Task | API |
+| --- | --- |
+| Read a column repeatedly | Bind `world.column<Position>()`, then use `positions[id]`. |
+| Inspect current membership without applying spawns | `world.committedView({Position})` returns a live view. |
+| Read one component | `world.getComponent<Position>(id)` returns the component or null. |
+| Find matching IDs | `world.viewForTypes({Position, Velocity})` includes entities with additional components. An empty filter matches all live IDs. |
+| Update a pair every step | Keep a `world.query2<Position, Velocity>()` and call `forEach`. It binds the two columns once and looks up current occupants on each visit. |
+| Apply the same linear update to many vectors | Bind `world.packedQuery2<Position, Velocity>()` to packed columns and call `addScaled(seconds)`. |
+| Visit entities with a custom filter | Extend `EntitySystem`, override `filterTypes` and implement `processEntity`. |
+| Find a system | `world.getSystem<Move>()` returns the first matching system or null. |
+
+Views are live. Reusing a view across frames picks up matching spawns and removals. Dentity caches views by archetype, the set of component types. An unregistered type in a filter throws `ArgumentError`.
+
+A system receives a read-only interface to component storage. The components themselves are mutable. Edit their fields directly, and use `world.addComponents(id, [Velocity(4)])` or `world.removeComponents(id, [Velocity])` to change membership. Writing to raw component arrays bypasses view tracking. Outside a system, wrap a loop that changes membership in `world.edit(() { ... })`. Dentity applies the edits in order after the loop.
+
+### Move many objects in two dimensions
+
+Use a packed pair when the same rule moves every object. This example
+defines its own two-dimensional types. Keep the inherited `x` and `y`
+accessors so that field edits and bulk updates share the same data.
+
+```dart
+import 'package:dentity/dentity.dart';
+
+class Position extends Vector2Component {
+  Position(super.x, super.y);
+
+  @override
+  Position clone() => Position(x, y);
+}
+
+class Velocity extends Vector2Component {
+  Velocity(super.x, super.y);
 
   @override
   Velocity clone() => Velocity(x, y);
+}
 
-  @override
-  int compareTo(other) {
-    if (other is Velocity) {
-      return x.compareTo(other.x) + y.compareTo(other.y);
-    }
-    return -1;
-  }
+void main() {
+  final world = (WorldBuilder()
+        ..register<Position>(storage: PackedVector2List<Position>.new)
+        ..register<Velocity>(storage: PackedVector2List<Velocity>.new))
+      .build();
+  final ship = world.createEntity([Position(10, 5), Velocity(4, -2)]);
+  world.createEntity([Position(3, 7)]); // Stationary beacon.
+  final movers = world.packedQuery2<Position, Velocity>();
+  final count = movers.addScaled(0.5);
+  final position = world.getComponent<Position>(ship)!;
+  print('Moved $count ship to (${position.x}, ${position.y})');
 }
 ```
 
-## Defining Component Serializers
+In a [movement system](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/example/packed_vectors.dart), bind once and call
+`addScaled(seconds)` each step. It updates both coordinates
+on the first component and returns the number of matching entities. A beacon
+without velocity stays put. Field edits are visible to the next bulk update.
+Give each slot its own component instance. Removing or replacing a component
+leaves the old object with its last values.
 
-To enable serialization of components, you need to define serializers for each component type.
+Use ordinary components and `query2` for per-entity callbacks, ordered logic
+or mostly empty columns. Packed storage retains a numeric buffer alongside
+the objects, and individual field access costs more. See the
+[measurements and trade-offs](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/benchmark/NUMERIC.md).
+
+## When changes take effect
+
+- `createEntity` reserves an ID and snapshots the component list. It retains the supplied component objects. Use `cloneEntity` when you need copies and implement `clone` to copy any nested mutable data.
+- `process` commits pending creations, then runs systems in order. Component field edits are immediate. Structural edits requested by a system take effect when that system finishes. A spawn during a system waits for the next creation flush.
+- `destroyEntity` queues removal. The queue drains after each system, or during `process` if there are no systems. A deletion requested before the step can therefore still be visible to the first system.
+- Outside a step, `flushEntityQueues()` commits creations and deletions without advancing the clock. Asking the world for a view or query also commits pending creations by default. Pass `autoFlush: false` to inspect the current population. Reading a cached view does not flush queues.
+- Inside a step, asking for a view leaves spawns queued. Calling `process` or `flushEntityQueues` recursively throws `StateError`.
+
+### Keep a reference across a delay
+
+A destroyed entity's ID can be reused by a different entity. Capture the
+original lifetime before scheduling an event. An expired reference returns
+null on a read. A mutation through it throws `StateError`.
 
 ```dart
-class PositionJsonSerializer extends ComponentSerializer<Position> {
-  static const type = 'Position';
-  
-  @override
-  ComponentRepresentation? serialize(Position component) {
-    return {
-      'x': component.x,
-      'y': component.y,
-      EntitySerialiserJson.typeField: type,
-    };
-  }
-
-  @override
-  Position deserialize(ComponentRepresentation data) {
-    final positionData = data as Map<String, dynamic>;
-    return Position(positionData['x'] as double, positionData['y'] as double);
-  }
-}
-
-class VelocityJsonSerializer extends ComponentSerializer<Velocity> {
-  static const type = 'Velocity';
-
-  @override
-  ComponentRepresentation? serialize(Velocity component) {
-    return {
-      'x': component.x,
-      'y': component.y,
-      EntitySerialiserJson.typeField: type,
-    };
-  }
-
-  @override
-  Velocity deserialize(ComponentRepresentation data) {
-    final velocityData = data as Map<String, dynamic>;
-    return Velocity(velocityData['x'] as double, velocityData['y'] as double);
-  }
+final target = world.ref(id);
+void onHit() {
+  final position = target.read<Position>(world);
+  if (position != null) position.x -= 1;
 }
 ```
 
-## Creating a System
+See the [runnable example](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/example/safe_updates.dart) for a delayed hit
+after deletion, slot reuse and a scene reset. Use an application key for
+a save file.
 
-Systems contain the logic that operates on entities with specific components. The `MovementSystem` updates the `Position` of entities based on their `Velocity`.
+### Recover from a failed step
+
+If a system, observer or storage write throws during an update,
+`world.hasFailed` becomes true. Earlier writes can remain visible.
+Dentity refuses another step or flush to prevent duplicate effects.
+Rebuild the world and replay from a known good state. See the
+[visibility table and recovery guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/lifecycle.md).
+
+## Save and restore components
+
+Choose `VersionedWorldCodec` for a replacement save or for entities that
+reference each other. It reserves the destination IDs in a fresh world,
+then resolves links using your stable keys. Swap worlds only after
+`restore` succeeds. The [save guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/versioned-saves.md) walks
+through a cyclic pair of targets and how to import older saves.
+
+Use `WorldSerialiserJson` to append independent entities. The example
+below saves a position and deliberately leaves out velocity.
+
+Add `import 'dart:convert';` beside the Dentity import, then define a codec for position. Each JSON representation needs a unique, nonempty `_type` tag. Components without serializers, or whose serializer returns null, are transient.
 
 ```dart
-class MovementSystem extends EntitySystem {
+class SavePosition extends ComponentSerializer<Position> {
+  @override
+  bool canSerialize(Object component) => component is Position;
+
+  @override
+  Map<String, Object> serialize(Position component) =>
+      {'_type': 'position', 'x': component.x};
+
+  @override
+  bool canDeserialize(Object data) =>
+      data is Map && data['_type'] == 'position' && data['x'] is num;
+
+  @override
+  Position deserialize(Object data) =>
+      Position(((data as Map)['x'] as num).toDouble());
+}
+```
+
+The codec snapshots the type-to-serializer map when constructed. Make `canDeserialize` a side-effect-free test that accepts any input and returns false for unrelated records. Exactly one serializer must accept a record and return the concrete component type registered for it.
+
+Add this function to the example above and call `saveAndRestore(world, id, x)` after the first step. It saves the one live entity, removes it, then loads its position under a newly allocated ID. The velocity is omitted.
+
+```dart
+void saveAndRestore(World world, Entity id, double x) {
+  // Save position only. Omit transient components such as current velocity.
+  final codec = WorldSerialiserJson(
+    world,
+    EntitySerialiserJson(world.entityManager, {Position: SavePosition()}),
+  );
+  final saved = jsonEncode(codec.serialize());
+  world.destroyEntity(id);
+  world.flushEntityQueues();
+
+  final restored = codec.deserialize(jsonDecode(saved) as Object).single;
+  world.flushEntityQueues();
+  if (world.getComponent<Position>(restored)!.x != x ||
+      world.getComponent<Velocity>(restored) != null) {
+    throw StateError('Unexpected snapshot contents');
+  }
+  print(saved);
+}
+```
+
+`WorldSerialiserJson` saves committed component data. Flush pending work before saving if you need it included. The snapshot omits IDs, simulation time and system state. Loading appends entities to the destination world. Decoding validates all records before queuing any creations. If a fixed-capacity store fills during allocation, earlier creations can remain queued. Use a new world to isolate a load that might exceed capacity.
+
+## Profile a simulation
+
+Pass `enableStats: true` to collect statistics. Otherwise `world.stats` is null. Read `world.stats!.snapshot()` for a point-in-time report. Call `world.stats!.reset()` after warmup to start a new measurement window. Reset clears interval counters and timings while preserving live population, queue sizes and archetype counts. The world's own `frameCount` and `worldTime` continue advancing.
+
+System timings are grouped by `System.name`. Override it to distinguish multiple systems of the same type. `totalEntitiesProcessed` counts the matching view size at entry to an `EntitySystem`. For a general `System` it counts the live world population, even if the system visits a smaller subset.
+
+From a source checkout, run `dart run benchmark/query.dart --smoke` to check visits, IDs and final
+positions. The [benchmark guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/benchmark/README.md) covers native builds,
+replacement of 1% of the population per step, mixed archetypes, allocation
+measurements, Android profiles and comparisons with three Dart libraries
+and C++ EnTT. Timings cover simulation work only.
+
+The [Flutter benchmark app](https://github.com/LeeMatthewHiggins/dentity/tree/main/benchmark_app) provides interactive workloads. The [Asteroids demo](https://github.com/LeeMatthewHiggins/dentity/tree/main/asteroids_app) demonstrates [collisions, projectiles and shields](https://github.com/LeeMatthewHiggins/dentity/blob/main/asteroids_app/lib/asteroids_systems.dart).
+
+## Migration guides
+
+### From 1.9.x to 2.0
+
+Existing components can keep `clone` and `compareTo`. The three-argument
+`World` constructor still works. Typed queries and packed storage are optional.
+
+1. **Check setup.** Import the public library. Several internal files are
+   now parts of another Dart library. Register every component used in a
+   filter exactly once. Give each world fresh managers, systems and empty
+   stores. The world copies the list of systems at construction.
+2. **Check custom storage.** Stores that extend `SparseList<T>` inherit
+   `elementType`. Direct implementations must add `Type get elementType => T;`.
+   Read columns through `world.column<T>()` and change membership through
+   `world.addComponents` or `world.removeComponents`.
+3. **Check update order.** Field changes are immediate. A system's membership
+   edits to live entities become visible to the next system. Spawns wait
+   for the next creation flush. Move explicit flushes outside systems.
+   Wrap edits during external iteration in `world.edit`. If a step fails,
+   rebuild from known state. See [lifecycle and recovery](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/lifecycle.md).
+4. **Check existing saves.** Flush before saving to include pending changes.
+   Register all serializers before constructing the codec. Ensure that
+   `canSerialize` accepts the component, each JSON key matches its `_type`
+   and exactly one decoder returns the registered concrete type.
+   World loads validate all records through `EntitySerialiser.decodeEntity`
+   before allocating IDs. Move custom decoding from `deserializeEntity` to
+   `decodeEntity` if it needs to run during a world load.
+5. **Check statistics.** Reset now preserves live gauges. Read `activeCount`
+   for current population and `totalCreated` for creations since reset.
+
+### From 1.8.x and earlier
+
+In 1.9, `EntitySystem.processEntity` receives a `ComponentManagerReadOnlyInterface` as its second parameter. This replaces the old `EntityComposition` and the type-to-list map used in 1.5. Read components with `manager.getComponent<T>(id)` or `view.getComponent<T>(id)`. A one-entity callback can still use the same position and velocity types shown above.
+
+```dart
+class MoveOne extends EntitySystem {
   @override
   Set<Type> get filterTypes => const {Position, Velocity};
 
   @override
   void processEntity(
-    Entity entity,
-    ComponentManagerReadOnlyInterface componentManager,
+    Entity id,
+    ComponentManagerReadOnlyInterface manager,
     Duration delta,
   ) {
-    final position = componentManager.getComponent<Position>(entity)!;
-    final velocity = componentManager.getComponent<Velocity>(entity)!;
-    position.x += velocity.x * delta.inMilliseconds / 1000.0;
-    position.y += velocity.y * delta.inMilliseconds / 1000.0;
+    final p = manager.getComponent<Position>(id)!;
+    final v = manager.getComponent<Velocity>(id)!;
+    p.x += v.dx * delta.inMicroseconds / Duration.microsecondsPerSecond;
   }
 }
 ```
-
-### Component Access
-
-The `ComponentManager` provides clean, type-safe component access:
-
-```dart
-// Type-safe component access
-final position = componentManager.getComponent<Position>(entity);
-
-// Check if entity has a component
-if (componentManager.hasComponent<Position>(entity)) {
-  // ...
-}
-
-// Get all components of a type
-final allPositions = componentManager.getComponentsOfType<Position>();
-```
-
-## Setting Up the World
-
-The `World` class ties everything together. It manages entities, components, and systems.
-
-```dart
-World createBasicExampleWorld() {
-  final componentManager = ComponentManager(
-    archetypeManagerFactory: (types) => ArchetypeManagerBigInt(types),
-    componentArrayFactories: {
-      Position: () => ContiguousSparseList<Position>(),
-      Velocity: () => ContiguousSparseList<Velocity>(),
-      OtherComponent: () => ContiguousSparseList<OtherComponent>(),
-    },
-  );
-  
-  final entityManager = EntityManager(componentManager);
-  final movementSystem = MovementSystem();
-
-  return World(
-    componentManager,
-    entityManager,
-    [movementSystem],
-  );
-}
-```
-
-## Example Usage
-
-Here's how you can use the above setup:
-
-```dart
-void main() {
-  final world = createBasicExampleWorld();
-
-  // Create an entity with Position and Velocity components
-  final entity = world.createEntity({
-    Position(0, 0),
-    Velocity(1, 1),
-  });
-
-  // Run the system to update positions based on velocity
-  world.process();
-
-  // Check the updated position
-  final position = world.componentManager.getComponent<Position>(entity);
-  print('Updated position: (\${position?.x}, \${position?.y})'); // Should output (1, 1)
-}
-```
-
-## Stats Collection & Profiling
-
-Dentity includes a comprehensive stats collection system for profiling and debugging. Enable stats tracking to monitor entity lifecycle, system performance, and archetype distribution.
-
-### Enabling Stats
-
-```dart
-World createWorldWithStats() {
-  final componentManager = ComponentManager(
-    archetypeManagerFactory: (types) => ArchetypeManagerBigInt(types),
-    componentArrayFactories: {
-      Position: () => ContiguousSparseList<Position>(),
-      Velocity: () => ContiguousSparseList<Velocity>(),
-    },
-  );
-
-  final entityManager = EntityManager(componentManager);
-  final movementSystem = MovementSystem();
-
-  return World(
-    componentManager,
-    entityManager,
-    [movementSystem],
-    enableStats: true,  // Enable stats collection
-  );
-}
-```
-
-### Accessing Stats
-
-```dart
-void main() {
-  final world = createWorldWithStats();
-
-  for (var i = 0; i < 1000; i++) {
-    world.createEntity({Position(0, 0), Velocity(1, 1)});
-  }
-
-  world.process();
-
-  // Access entity stats
-  print('Entities created: ${world.stats!.entities.totalCreated}');
-  print('Active entities: ${world.stats!.entities.activeCount}');
-  print('Peak entities: ${world.stats!.entities.peakCount}');
-  print('Recycled entities: ${world.stats!.entities.recycledCount}');
-
-  // Access system performance stats
-  for (final systemStats in world.stats!.systems) {
-    print('${systemStats.name}: ${systemStats.averageTimeMs.toStringAsFixed(3)}ms avg');
-  }
-
-  // Access archetype distribution
-  final mostUsed = world.stats!.archetypes.getMostUsedArchetypes();
-  for (final archetype in mostUsed.take(5)) {
-    print('Archetype ${archetype.archetype}: ${archetype.count} entities');
-  }
-}
-```
-
-### Available Metrics
-
-**Entity Stats:**
-- `totalCreated` - Total entities created
-- `totalDestroyed` - Total entities destroyed
-- `activeCount` - Currently active entities
-- `recycledCount` - Number of recycled entities
-- `peakCount` - Maximum concurrent entities
-- `creationQueueSize` - Current creation queue size
-- `deletionQueueSize` - Current deletion queue size
-
-**System Stats:**
-- `callCount` - Number of times the system has run
-- `totalEntitiesProcessed` - Total entities processed
-- `totalTime` - Cumulative processing time
-- `averageTimeMicros` - Average time in microseconds
-- `averageTimeMs` - Average time in milliseconds
-- `minTime` - Minimum processing time
-- `maxTime` - Maximum processing time
-
-**Archetype Stats:**
-- `totalArchetypes` - Number of unique archetypes
-- `totalEntities` - Total entities across all archetypes
-- `getMostUsedArchetypes()` - Returns archetypes sorted by entity count
-
-**Note:** Stats collection adds overhead. Disable for production builds.
-
-## Real-World Example
-
-For a complete, production-ready example of Dentity in action, check out the [Asteroids Game](asteroids_app/) included in this repository. The game demonstrates:
-
-- **Collision Detection** - Efficient collision checking between asteroids, bullets, and the player ship
-- **Shield System** - Temporary invulnerability with visual feedback
-- **Scoring & Lives** - Game state management with entity lifecycle
-- **Sound & Rendering** - Integration with Flutter for rendering and audio
-- **Smooth Gameplay** - Real-time entity management and physics
-
-The complete source code is available in [asteroids_app/lib/asteroids_systems.dart](asteroids_app/lib/asteroids_systems.dart) and shows real-world patterns for:
-- Component design for game entities (Position, Velocity, Health, Collidable)
-- System implementation for movement, collision, rendering, and game logic
-- Entity creation and destruction during gameplay
-- Performance-optimized component access patterns
-
-**[Play it live in your browser →](https://leematthewhiggins.github.io/dentity/asteroids/)**
-
-## Benchmarking
-
-Dentity includes industry-standard benchmarks using metrics like `ns/op` (nanoseconds per operation), `ops/s` (operations per second), and `entities/s` (entities per second).
-
-See the [benchmark_app](benchmark_app/) for a Flutter app with real-time performance visualization, or **[run benchmarks in your browser →](https://leematthewhiggins.github.io/dentity/benchmark/)**
-
-## Entity Deletion
-
-Entities can be destroyed using `world.destroyEntity(entity)`. Deletions are queued and processed automatically after each system runs during `world.process()`.
-
-```dart
-void main() {
-  final world = createBasicExampleWorld();
-
-  final entity = world.createEntity({
-    Position(0, 0),
-    Velocity(1, 1),
-  });
-
-  // Queue entity for deletion
-  world.destroyEntity(entity);
-
-  // Deletion happens after systems process
-  world.process();
-
-  // Entity is now deleted
-  final position = world.componentManager.getComponent<Position>(entity);
-  print(position); // null
-}
-```
-
-If you need to manually process deletions outside of `world.process()`, you can call:
-
-```dart
-world.entityManager.processDeletionQueue();
-```
-
-## Serialization Example
-
-To serialize and deserialize entities:
-
-```dart
-void main() {
-  final world = createBasicExampleWorld();
-  
-  // Create an entity
-  final entity = world.createEntity({
-    Position(0, 0),
-    Velocity(1, 1),
-  });
-
-  // Set up serializers
-  final entitySerialiser = EntitySerialiserJson(
-    world.entityManager,
-    {
-      Position: PositionJsonSerializer(),
-      Velocity: VelocityJsonSerializer(),
-    },
-  );
-
-  // Serialize the entity
-  final serialized = entitySerialiser.serializeEntityComponents(entity, [
-    Position(0, 0),
-    Velocity(1, 1),
-  ]);
-  print(serialized);
-
-  // Deserialize the entity
-  final deserializedEntity = entitySerialiser.deserializeEntity(serialized);
-  final deserializedPosition = world.componentManager.getComponent<Position>(deserializedEntity);
-  print('Deserialized position: (\${deserializedPosition?.x}, \${deserializedPosition?.y})');
-}
-```
-
-## View Caching
-
-**New in v1.6.0**: Entity views are now automatically cached for improved performance. When you call `viewForTypes()` or `view()` with the same archetype, the same `EntityView` instance is returned, eliminating redundant object creation.
-
-```dart
-// These return the same cached instance
-final view1 = world.viewForTypes({Position, Velocity});
-final view2 = world.viewForTypes({Position, Velocity});
-assert(identical(view1, view2)); // true
-
-// Clear the cache if needed (rare)
-world.entityManager.clearViewCache();
-
-// Check cache size
-print(world.entityManager.viewCacheSize);
-```
-
-**Benefits:**
-- Views are reused across systems
-- Reduced memory allocations
-- Consistent view instances throughout the frame
-
-
-## Migration Guides
-
-### Migration from 1.8.x to 1.9.x
-
-Version 1.9.0 includes optimized component access with list-based indexing but requires updating custom EntitySystem implementations.
-
-#### What Changed
-
-**EntityComposition class removed** - The intermediate `EntityComposition` abstraction has been removed. Systems now access components directly through `ComponentManager` for better performance.
-
-**EntitySystem.processEntity signature** - The second parameter changed from `EntityComposition` to `ComponentManagerReadOnlyInterface`.
-
-#### Migration Steps
-
-**1. Update EntitySystem implementations:**
-
-**Before (v1.8):**
-```dart
-class MovementSystem extends EntitySystem {
-  @override
-  void processEntity(
-    Entity entity,
-    EntityComposition componentLists,
-    Duration delta,
-  ) {
-    final position = componentLists.get<Position>(entity)!;
-    final velocity = componentLists.get<Velocity>(entity)!;
-    position.x += velocity.x * delta.inMilliseconds / 1000.0;
-    position.y += velocity.y * delta.inMilliseconds / 1000.0;
-  }
-}
-```
-
-**After (v1.9):**
-```dart
-class MovementSystem extends EntitySystem {
-  @override
-  void processEntity(
-    Entity entity,
-    ComponentManagerReadOnlyInterface componentManager,
-    Duration delta,
-  ) {
-    final position = componentManager.getComponent<Position>(entity)!;
-    final velocity = componentManager.getComponent<Velocity>(entity)!;
-    position.x += velocity.x * delta.inMilliseconds / 1000.0;
-    position.y += velocity.y * delta.inMilliseconds / 1000.0;
-  }
-}
-```
-
-**2. Update EntityView usage in collision/targeting systems:**
-
-**Before (v1.8):**
-```dart
-bool checkCollision(Entity a, Entity b, EntityView view) {
-  final posA = view.componentLists.get<Position>(a)!;
-  final posB = view.componentLists.get<Position>(b)!;
-  // collision logic...
-}
-```
-
-**After (v1.9):**
-```dart
-bool checkCollision(Entity a, Entity b, EntityView view) {
-  final posA = view.getComponent<Position>(a)!;
-  final posB = view.getComponent<Position>(b)!;
-  // collision logic...
-}
-```
-
-#### Quick Find & Replace
-
-For most codebases, these regex replacements will handle the migration:
-
-1. In EntitySystem classes:
-   - Find: `EntityComposition componentLists`
-   - Replace: `ComponentManagerReadOnlyInterface componentManager`
-
-2. In processEntity methods:
-   - Find: `componentLists\.get<`
-   - Replace: `componentManager.getComponent<`
-
-3. In EntityView usage:
-   - Find: `view\.componentLists\.get<`
-   - Replace: `view.getComponent<`
-
-#### Benefits
-
-After migration:
-- Optimized component access with list-based indexing
-- Reduced memory allocations (no EntityComposition copies)
-- Improved cache locality
-
-### Migration from 1.5.x to 1.6.x
-
-#### Component Access Updates
-
-The old manual casting pattern has been replaced with the cleaner `EntityComposition.get<T>()` method:
-
-**Old Pattern (v1.5 and earlier):**
-```dart
-class MovementSystem extends EntitySystem {
-  @override
-  void processEntity(
-    Entity entity,
-    Map<Type, SparseList<Component>> componentLists,
-    Duration delta,
-  ) {
-    final position = componentLists[Position]?[entity] as Position;
-    final velocity = componentLists[Velocity]?[entity] as Velocity;
-    position.x += velocity.x;
-    position.y += velocity.y;
-  }
-}
-```
-
-**New Pattern (v1.6+):**
-```dart
-class MovementSystem extends EntitySystem {
-  @override
-  void processEntity(
-    Entity entity,
-    EntityComposition componentLists,
-    Duration delta,
-  ) {
-    final position = componentLists.get<Position>(entity)!;
-    final velocity = componentLists.get<Velocity>(entity)!;
-    position.x += velocity.x;
-    position.y += velocity.y;
-  }
-}
-```
-
-#### Breaking Changes
-
-1. **System signature change**: `processEntity` now takes `EntityComposition` instead of `Map<Type, SparseList<Component>>`
-2. **EntityView.componentLists**: Now returns `EntityComposition` instead of `Map`
-
-#### Backwards Compatibility
-
-`EntityComposition` implements `Map<Type, SparseList<Component>>`, so old code continues to work:
-
-```dart
-// Still works (backwards compatible)
-final position = componentLists[Position]?[entity] as Position?;
-
-// But the new way is cleaner
-final position = componentLists.get<Position>(entity);
-```
-
-#### Deprecated Methods
-
-The following methods are deprecated and will be removed in v2.0:
-- `EntityView.getComponentArray(Type)` - Use `componentManager.getComponentByType` instead
-- `EntityView.getComponentForType(Type, Entity)` - Use `view.getComponent<T>(entity)` instead
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit issues, fork the repository, and create pull requests.
+From a source checkout, run `dart analyze lib test example`, `dart test`
+and `dallow analyze .`.
+The [contributor checklist](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/ci.md) covers the minimum SDK, Node,
+Flutter consumers, package checks and reproducible benchmark diagnostics.
 
-## License
-
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
-
-## Hire us
-
-Please checkout our work on www.wearemobilefirst.com
+[MIT license](https://github.com/LeeMatthewHiggins/dentity/blob/main/LICENSE) · [We Are Mobile First](https://www.wearemobilefirst.com)

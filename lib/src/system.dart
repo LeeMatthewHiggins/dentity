@@ -1,11 +1,11 @@
-import 'package:dentity/dentity.dart';
+part of 'world/world.dart';
 
 abstract class System {
   World? _world;
   late final EntityManager entityManager;
   late final ComponentManagerReadOnlyInterface componentManager;
 
-  World get world => _world!;
+  World get world => _world ?? (throw StateError('System is not attached'));
 
   String get name => runtimeType.toString();
 
@@ -16,6 +16,9 @@ abstract class System {
   }
 
   void attachWorld(World world) {
+    if (_world != null) {
+      throw StateError('Create a fresh system instance for each world');
+    }
     _world = world;
     componentManager = world.entityManager.componentManager;
     entityManager = world.entityManager;
@@ -29,7 +32,7 @@ abstract class EntitySystem extends System {
   Set<Type> get filterTypes;
 
   @override
-  @Deprecated('Use attachToWorld instead')
+  @Deprecated('Use attachWorld instead')
   void attach(EntityManager entityManager) {
     view = entityManager.viewForTypes(filterTypes);
     super.attach(entityManager);

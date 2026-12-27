@@ -9,7 +9,8 @@ class ArchetypeStats {
 
   int get totalArchetypes => _entityCounts.length;
 
-  int get totalEntities => _entityCounts.values.fold(0, (sum, count) => sum + count);
+  int get totalEntities =>
+      _entityCounts.values.fold(0, (sum, count) => sum + count);
 
   int get totalInRecycleBin =>
       _recycleBinSizes.values.fold(0, (sum, count) => sum + count);
@@ -45,8 +46,8 @@ class ArchetypeStats {
 
   ArchetypeStatsSnapshot snapshot() {
     return ArchetypeStatsSnapshot(
-      entityCounts: Map.from(_entityCounts),
-      recycleBinSizes: Map.from(_recycleBinSizes),
+      entityCounts: Map.unmodifiable(_entityCounts),
+      recycleBinSizes: Map.unmodifiable(_recycleBinSizes),
     );
   }
 
@@ -78,7 +79,8 @@ class ArchetypeStatsSnapshot {
 
   int get totalArchetypes => entityCounts.length;
 
-  int get totalEntities => entityCounts.values.fold(0, (sum, count) => sum + count);
+  int get totalEntities =>
+      entityCounts.values.fold(0, (sum, count) => sum + count);
 
   int get totalInRecycleBin =>
       recycleBinSizes.values.fold(0, (sum, count) => sum + count);

@@ -79,7 +79,9 @@ World _createCreationTestWorld(List<System> systems) {
 
 void main() {
   group('Entity Creation During System Processing', () {
-    test('creating entities during processEntity does not process them immediately', () {
+    test(
+        'creating entities during processEntity does not process them immediately',
+        () {
       final spawnerSystem = SpawnerSystem();
       final countingSystem = CountingSystem();
       final world = _createCreationTestWorld([
@@ -132,7 +134,9 @@ void main() {
       expect(countingSystem.processedCount, equals(3));
     });
 
-    test('entities created by first system not processed by second system in same frame', () {
+    test(
+        'entities created by first system not processed by second system in same frame',
+        () {
       final spawnerSystem = SpawnerSystem();
       final countingSystem = CountingSystem();
       final world = _createCreationTestWorld([
@@ -257,7 +261,8 @@ void main() {
       world.createEntity({Position(0, 0)});
       world.createEntity({Position(1, 1)});
 
-      final viewBeforeProcess = world.viewForTypes({Position}, autoFlush: false);
+      final viewBeforeProcess =
+          world.viewForTypes({Position}, autoFlush: false);
       expect(viewBeforeProcess.length, equals(0));
 
       world.entityManager.processCreationQueue();

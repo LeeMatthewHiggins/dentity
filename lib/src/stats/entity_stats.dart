@@ -15,6 +15,14 @@ class EntityStats {
   int get creationQueueSize => _creationQueueSize;
   int get deletionQueueSize => _deletionQueueSize;
 
+  /// Initialise gauges when attaching statistics to a populated manager.
+  void syncGauges(int active, int creations, int deletions) {
+    _activeCount = active;
+    if (active > _peakCount) _peakCount = active;
+    _creationQueueSize = creations;
+    _deletionQueueSize = deletions;
+  }
+
   void incrementCreated() {
     _totalCreated++;
     _activeCount++;
@@ -43,11 +51,8 @@ class EntityStats {
   void reset() {
     _totalCreated = 0;
     _totalDestroyed = 0;
-    _activeCount = 0;
     _recycledCount = 0;
-    _peakCount = 0;
-    _creationQueueSize = 0;
-    _deletionQueueSize = 0;
+    _peakCount = _activeCount;
   }
 
   EntityStatsSnapshot snapshot() {

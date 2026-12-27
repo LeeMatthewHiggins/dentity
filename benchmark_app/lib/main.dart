@@ -141,6 +141,11 @@ class BenchmarkScreenState extends State<BenchmarkScreen> {
     }
   }
 
+  void _showBaselineMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _loadBaselineFromFile() async {
     try {
       final result = await FilePicker.platform.pickFiles(
@@ -149,41 +154,32 @@ class BenchmarkScreenState extends State<BenchmarkScreen> {
         withData: true,
       );
 
-      if (result == null || result.files.isEmpty) return;
+      if (!mounted || result == null || result.files.isEmpty) return;
 
       final file = result.files.first;
       final BenchmarkBaseline? baseline;
 
       if (kIsWeb) {
-        if (file.bytes == null) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Failed to read file')),
-            );
-          }
+        final bytes = file.bytes;
+        if (bytes == null) {
+          _showBaselineMessage('Failed to read file');
           return;
         }
-        final jsonString = utf8.decode(file.bytes!);
+        final jsonString = utf8.decode(bytes);
         final json = jsonDecode(jsonString) as Map<String, dynamic>;
         baseline = BenchmarkBaseline.fromJson(json);
       } else {
-        if (file.path == null) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Failed to get file path')),
-            );
-          }
+        final path = file.path;
+        if (path == null) {
+          _showBaselineMessage('Failed to get file path');
           return;
         }
-        baseline = await BenchmarkResultsStore.loadBaselineFromFile(file.path!);
+        baseline = await BenchmarkResultsStore.loadBaselineFromFile(path);
       }
 
+      if (!mounted) return;
       if (baseline == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to load baseline file')),
-          );
-        }
+        _showBaselineMessage('Failed to load baseline file');
         return;
       }
 
@@ -193,22 +189,12 @@ class BenchmarkScreenState extends State<BenchmarkScreen> {
 
       _updateComparison();
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Baseline loaded from ${baseline.systemInfo.platform} '
-              '(${baseline.systemInfo.timestamp.split('T').first})',
-            ),
-          ),
-        );
-      }
+      _showBaselineMessage(
+        'Baseline loaded from ${baseline.systemInfo.platform} '
+        '(${baseline.systemInfo.timestamp.split('T').first})',
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading baseline: $e')),
-        );
-      }
+      _showBaselineMessage('Error loading baseline: $e');
     }
   }
 

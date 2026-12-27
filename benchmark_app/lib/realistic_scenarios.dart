@@ -242,6 +242,28 @@ class RealisticScenarios {
     );
   }
 
+  static Set<Component> _randomComponents(
+    List<Component> available,
+    math.Random random,
+  ) {
+    final count = random.nextInt(6) + 2;
+    final selected = <Component>{};
+    for (var i = 0; i < count; i++) {
+      final component = available[random.nextInt(available.length)].clone();
+      if (component is Position) {
+        component.x = random.nextDouble() * _worldWidth;
+        component.y = random.nextDouble() * _worldHeight;
+      } else if (component is Velocity) {
+        component.x = random.nextDouble() * 100 - 50;
+        component.y = random.nextDouble() * 100 - 50;
+      } else if (component is Team) {
+        component.teamId = random.nextInt(5);
+      }
+      selected.add(component);
+    }
+    return selected;
+  }
+
   static EnhancedBenchmarkResult archetypeChaos({
     int entityCount = 10000,
     int frameCount = 120,
@@ -274,26 +296,7 @@ class RealisticScenarios {
     ];
 
     for (var i = 0; i < entityCount; i++) {
-      final componentCount = random.nextInt(6) + 2;
-      final selectedComponents = <Component>{};
-
-      for (var j = 0; j < componentCount; j++) {
-        final component = availableComponents[random.nextInt(availableComponents.length)].clone();
-
-        if (component is Position) {
-          component.x = random.nextDouble() * _worldWidth;
-          component.y = random.nextDouble() * _worldHeight;
-        } else if (component is Velocity) {
-          component.x = random.nextDouble() * 100 - 50;
-          component.y = random.nextDouble() * 100 - 50;
-        } else if (component is Team) {
-          component.teamId = random.nextInt(5);
-        }
-
-        selectedComponents.add(component);
-      }
-
-      world.createEntity(selectedComponents);
+      world.createEntity(_randomComponents(availableComponents, random));
     }
 
     final sw = Stopwatch()..start();
@@ -338,6 +341,32 @@ class RealisticScenarios {
     );
   }
 
+  static int _applyStatusEffects(World world, List<Entity> entities, int frame) {
+    var changes = 0;
+    if (frame % 10 == 0) {
+      for (var i = 0; i < entities.length; i += 10) {
+        if (!world.entityManager.hasEntity(entities[i])) continue;
+        world.addComponents(entities[i], {Acceleration(10, 10)});
+        changes++;
+      }
+    }
+    if (frame % 15 == 0) {
+      for (var i = 0; i < entities.length; i += 15) {
+        if (!world.entityManager.hasEntity(entities[i])) continue;
+        world.removeComponents(entities[i], [Acceleration]);
+        changes++;
+      }
+    }
+    if (frame % 20 == 0) {
+      for (var i = 0; i < entities.length; i += 20) {
+        if (!world.entityManager.hasEntity(entities[i])) continue;
+        world.addComponents(entities[i], {Damage(5)});
+        changes++;
+      }
+    }
+    return changes;
+  }
+
   static EnhancedBenchmarkResult statusEffects({
     int entityCount = 1000,
     int frameCount = 120,
@@ -375,32 +404,7 @@ class RealisticScenarios {
     int totalComponentChanges = 0;
 
     for (var frame = 0; frame < frameCount; frame++) {
-      if (frame % 10 == 0) {
-        for (var i = 0; i < entities.length; i += 10) {
-          if (entities[i] < world.entityManager.entities.length) {
-            world.addComponents(entities[i], {Acceleration(10, 10)});
-            totalComponentChanges++;
-          }
-        }
-      }
-
-      if (frame % 15 == 0) {
-        for (var i = 0; i < entities.length; i += 15) {
-          if (entities[i] < world.entityManager.entities.length) {
-            world.removeComponents(entities[i], [Acceleration]);
-            totalComponentChanges++;
-          }
-        }
-      }
-
-      if (frame % 20 == 0) {
-        for (var i = 0; i < entities.length; i += 20) {
-          if (entities[i] < world.entityManager.entities.length) {
-            world.addComponents(entities[i], {Damage(5)});
-            totalComponentChanges++;
-          }
-        }
-      }
+      totalComponentChanges += _applyStatusEffects(world, entities, frame);
 
       final frameSw = Stopwatch()..start();
       world.process(delta: const Duration(milliseconds: 16));
