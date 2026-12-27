@@ -1,4 +1,4 @@
-import 'package:dentity/dentity.dart';
+part of 'world/world.dart';
 
 abstract class System {
   World? _world;

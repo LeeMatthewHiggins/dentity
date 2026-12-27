@@ -238,21 +238,14 @@ void main() {
       expect(entityManager.viewCacheSize, 1);
     });
 
-    test('large scale view creation performance', () {
-      final world = createTestWorld();
-      final entityManager = world.entityManager;
-
-      final stopwatch = Stopwatch()..start();
-
-      const iterations = 10000;
-      for (var i = 0; i < iterations; i++) {
-        entityManager.viewForTypes({Position, Velocity});
+    test('10,000 lookups reuse one view regardless of type order', () {
+      final entityManager = createTestWorld().entityManager;
+      final first = entityManager.viewForTypes({Position, Velocity});
+      for (var i = 1; i < 10000; i++) {
+        final types = i.isEven ? {Position, Velocity} : {Velocity, Position};
+        expect(entityManager.viewForTypes(types), same(first));
       }
-
-      stopwatch.stop();
-
       expect(entityManager.viewCacheSize, 1);
-      expect(stopwatch.elapsedMilliseconds, lessThan(100));
     });
 
     test('entity recycling works correctly with cached views', () {

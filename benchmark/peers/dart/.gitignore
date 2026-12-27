@@ -1,0 +1,2 @@
+# This benchmark is an executable. Keep its exact dependency graph.
+!pubspec.lock

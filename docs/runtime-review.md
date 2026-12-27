@@ -1,12 +1,12 @@
 # Game runtime review
 
-Reviewed the 1.9.1 source at `bfbe635`, including the exported library, Dart tests, package dependencies, getting started examples and Flutter consumers. The original 71 tests passed. This review separates the revised local checkout from proposed future work.
+Reviewed the 1.9.1 source at `bfbe635`, including the exported library, Dart tests, package dependencies, getting started examples and Flutter consumers. The original 71 tests passed. The tables below distinguish the first review in PR #10 from the subsequent implementation.
 
 ## Recommendation
 
 Keep Dentity as the Dart simulation layer in the games. Give it ownership of entities and component membership. Keep Flutter images, atlas pages, shader handles and the camera in the renderer. A ship can split a rock during a tick. The renderer should observe the completed split and upload the changed geometry once, even if several ticks run before the next paint.
 
-The storage fixes and typed query make Dentity practical for these examples. The largest remaining correctness risk is holding a recycled integer ID across a delay. The main performance question is how much work a busy frame spends changing membership and allocating objects. Prioritize those two issues ahead of another storage rewrite.
+Use `EntityRef` across delays, `query2` for repeated component pairs and `committedView` in the renderer. Measure replacement-heavy scenes separately from movement. Entity churn still has a larger cost and wider timing variation than a stable population.
 
 [Run the example](../example/dentity_example.dart) · [Inspect the API](../lib/dentity.dart) · [Reproduce the measurements](../benchmark/README.md)
 
@@ -14,15 +14,15 @@ The storage fixes and typed query make Dentity practical for these examples. The
 
 | Area | Current design and useful entry points | Assessment |
 | --- | --- | --- |
-| [World](../lib/src/world/world.dart) | `World.create(components: [Position, Velocity], systems: [Move()])` provides defaults. The three-argument constructor accepts custom managers and storage. | Good entry point for small games. Advanced setup still permits invalid type and storage pairings in user factories. |
+| [World](../lib/src/world/world.dart) | `World.create(components: [Position, Velocity], systems: [Move()])` provides defaults. The three-argument constructor accepts custom managers and storage. | Good entry point for small games. Use `WorldBuilder` to bind each concrete type to its factory. The original low-level map constructor trusts its keys. |
 | [Entities](../lib/src/entity/entity.dart) | `createEntity` reserves an integer slot. The manager maintains live membership, pending requests, listeners and free IDs. | Indexed reads are cheap. The same number can refer to another entity after deletion or in a different world. |
 | [Components](../lib/src/component/component.dart) | One component per concrete type per entity. A column stores each type. Components are mutable objects with `clone` and `compareTo`. | A convenient mutation model for physics. Mandatory comparison adds unrelated boilerplate. An incorrect shallow clone can share state. |
-| [Archetypes](../lib/src/archetype/archetype_manager_big_int.dart) | A BigInt bit mask represents the component types on an entity. Membership sets group IDs by mask. A filter matches supersets. | Handles more than 64 registered types. Each newly encountered combination adds a bucket. Storage still indexes objects by entity ID. |
+| [Archetypes](../lib/src/archetype/archetype_manager_big_int.dart) | A BigInt bit mask represents the component types on an entity. Insertion-ordered buckets group IDs by mask. A filter matches supersets. | Handles more than 64 registered types. Each newly encountered combination adds a bucket. Storage still indexes objects by entity ID. |
 | [Views](../lib/src/entity/entity_view.dart) and [typed pairs](../lib/src/world/world.dart) | Cache a live `viewForTypes` when you want IDs. Bind `query2<A,B>()` once when you repeatedly read both columns. | Typed iteration avoids two type lookups per visit. A live view can change between systems. Iteration order can change when an entity changes archetype. |
 | [Systems](../lib/src/system.dart) | `EntitySystem` iterates a filtered view. `System` handles whole-world operations such as contacts. Processing follows constructor order. | Useful for deterministic fixed-step simulations. Callbacks are synchronous, and structural edits have specific visibility boundaries. |
 | [Contiguous](../lib/src/sparse_list/contiguous_sparse_list.dart) and [map storage](../lib/src/sparse_list/simple_sparse_list.dart) | The contiguous store indexes a list of object references and uses two 32-bit links per slot to maintain insertion order. The map store allocates only occupied keys. | Use contiguous columns for common components. Sparse or very high IDs may waste memory in every contiguous column. Capacity remains at its high-water mark. |
 | [Prefabs](../lib/src/entity/entity_factory.dart) | `EntityFactory.fabricate` clones each named template's components. | Useful for prototypes. A duplicate name in the constructor silently wins, whereas `addPrefab` throws. The registry and template sets are publicly mutable. |
-| [Serialization](../lib/src/world/world_serialiser.dart) | Explicit component codecs and JSON tags capture committed data. Load appends decoded entities with allocated IDs. | Good for transferring component state. Restoring references, clocks, systems, random seeds and schema migration requires an application policy. |
+| [Serialization](../lib/src/world/world_serialiser.dart) | Explicit component codecs and JSON tags capture committed data. Load appends decoded entities with allocated IDs. | Good for transferring component state. Versioned saves remap linked entities. Applications still own clocks, systems, seeds and schema migrations. |
 | [Statistics](../lib/src/stats/world_stats.dart) | Opt-in counters, per-system timing, entity and archetype gauges, immutable snapshots. | Useful for identifying expensive systems. Same-name systems share a record. A generic system's eligible population can differ from the number it visits. |
 
 ## One simulation tick
@@ -33,7 +33,7 @@ The storage fixes and typed query make Dentity practical for these examples. The
 4. A newly spawned entity inside a system waits for a creation flush. Outside the tick, `flushEntityQueues()` commits both queues without advancing time. Ring Miner uses this boundary to expose rock fragments to the renderer.
 5. On success the frame count and simulation clock advance. Render the current state after all fixed ticks for this frame. Keep the display refresh rate separate from the simulation frequency.
 
-**Failure behavior matters.** If a system throws before it returns, that system's queued membership edits are discarded. Its direct field writes, spawns and destruction requests can survive. Earlier systems may already have committed. A throwing observer can interrupt a drain. Treat the current tick as failed, record the error and rebuild from a known state before continuing a deterministic replay.
+**Failure behavior matters.** If a system throws before it returns, that system's queued membership edits are discarded. Its direct field writes, spawns and destruction requests can survive. Earlier systems may already have committed. A throwing observer can interrupt a drain. A failed world now rejects retries. Record the error and rebuild from a known state before continuing a deterministic replay.
 
 ## How to use it in these games
 
@@ -45,31 +45,32 @@ The storage fixes and typed query make Dentity practical for these examples. The
 
 The two MegaSprite examples use the public 1.9.1-compatible system API. A local path override selects the revised implementation. Once the reviewed version is published, simplify their custom setup with `World.create` where the default capacity fits. Profile before changing the four-car loop. The two-column query is most valuable when many entities share a hot component pair.
 
-## What the measurements justify
+## Improvements since PR #10
 
-Native Dart AOT on an Apple M3 Pro, four paired passes, 240 measured ticks per case per pass. Ranges are the lowest and highest run medians. All twelve runs agreed on population, visits, unique IDs, final positions and checksums. The later ownership checks run at construction and the codec checks run during save and load. Neither is part of the timed movement loop.
-
-| 100,000 movers | Original 1.9.1 | Revised, same API | Revised, typed query |
-| --- | ---: | ---: | ---: |
-| Movement | 1.895–2.094 ms | 1.752–2.186 ms | 0.987–1.339 ms |
-| Movement with statistics | 2.425–2.665 ms | 1.753–1.975 ms | 0.990–1.129 ms |
-| Replace 1,000 each tick and move | 3.322–3.967 ms | 3.206–3.973 ms | 2.464–3.222 ms |
-| Replacement ticks over 8.33 ms | 8 / 960 | 2 / 960 | 3 / 960 |
-
-The typed query reduced paired median movement time by 36–48%. It won the median in all measured cases. At 10,000 movers the original API's churn case regressed on three passes by up to 0.016 ms. At 100,000 the typed query's worst churn step was 9.075 ms. The simple movement case excludes game logic, collision pairs, upload, rasterization and presentation. Use the [raw measurements and reproduction steps](../benchmark/README.md) before extrapolating to a device.
-
-## Proposed changes in priority order
-
-These are proposals. The table of fixes below describes the implemented changes.
-
-| Priority | Change | Why and how to verify |
+| Issue | What changed | Evidence |
 | --- | --- | --- |
-| 1 · [#4](https://github.com/LeeMatthewHiggins/dentity/issues/4) | Offer an optional generation-checked handle with world identity, slot and generation. Retain integer IDs in hot loops. | A delayed callback could apply damage to a newly allocated rock. Test stale reads, writes and deletes, cancellation, same-slot reuse, foreign worlds and world reset. Measure the additional bytes per slot and lookup cost. |
-| 2 · [#5](https://github.com/LeeMatthewHiggins/dentity/issues/5) | Specify a failed-tick policy and expose an explicit structural command buffer. Separate a read-only query from a flush operation in the next major API. | Unexpected flushes and partial failure complicate replay. Test exceptions in each phase and define whether pending commands are retained, dropped or require a reset. Preserve current timing for existing callers until migration. |
-| 3 · [#6](https://github.com/LeeMatthewHiggins/dentity/issues/6) | Introduce typed component registration and read-only column views. Deprecate public raw mutation where possible. Make ordering and cloning independent capabilities. | Have the compiler catch a velocity store registered under position. Verify invalid registrations fail at setup and direct column edits cannot invalidate live queries. Removing mandatory comparison needs a major-version migration. |
-| 4 · [#7](https://github.com/LeeMatthewHiggins/dentity/issues/7) | Profile deletion and mixed archetypes before optimizing further. Try removing only the columns in the current mask. Compare cached bucket updates and a compact active-ID list. | Deletion currently checks every registered store. Benchmark 8, 32 and 128 types, rare components, bursty splits, several systems, clustered IDs, allocations, p99 and worst ticks. Preserve ordering and listener behavior. |
-| 5 · [#8](https://github.com/LeeMatthewHiggins/dentity/issues/8) | Version saved data and use stable application keys to remap references. Add a staging-world restore option and explicit prefab-name policy. | Test old saves, missing types, duplicate names, broken references and capacity failure without damaging a running game. Keep unknown data policy explicit. |
-| 6 · [#9](https://github.com/LeeMatthewHiggins/dentity/issues/9) | Add CI coverage for minimum and current Dart SDKs, both example consumers and native mobile profiling. | Include a deterministic flight replay and race completion tests. Record simulation, build, raster and missed intervals separately. Treat timing comparisons on shared CI machines as diagnostics. |
+| [#4](https://github.com/LeeMatthewHiggins/dentity/issues/4) | A lifetime token expires on cancellation or removal. Ordinary integer iteration needs no token. | [Lifetime tests](../test/entity_ref_test.dart) and [memory probe](../benchmark/references.dart) |
+| [#5](https://github.com/LeeMatthewHiggins/dentity/issues/5) | `World.edit` reuses the ordered system edit queue. `committedView` avoids implicit drains. A failed world rejects retries. | [Visibility table](lifecycle.md) and [failure tests](../test/tick_failure_test.dart) |
+| [#6](https://github.com/LeeMatthewHiggins/dentity/issues/6) | Typed registration supports contiguous, map and custom columns. The public column reader exposes values and IDs. | [Builder tests](../test/world_builder_test.dart) |
+| [#7](https://github.com/LeeMatthewHiggins/dentity/issues/7) | Indexed links preserve order. Queries match only newly discovered buckets. Deletion reuses a list of occupied stores. | [Randomized order checks](../test/bucket_order_test.dart) and [native results](../benchmark/README.md) |
+| [#8](https://github.com/LeeMatthewHiggins/dentity/issues/8) | Stable keys and two-stage restore support cyclic references and protect the running world. | [Save migration](versioned-saves.md) and [tests](../test/versioned_world_codec_test.dart) |
+| [#9](https://github.com/LeeMatthewHiggins/dentity/issues/9) | A pull request workflow checks the package, web target and both Flutter apps, independently of deployment. | [Workflow](../.github/workflows/ci.yml) and [local commands](ci.md) |
+
+## Remaining API trade-offs
+
+Keep `clone` and `compareTo` in this release to preserve existing component
+implementations. For the next major version, consider a marker component
+interface and explicit copy functions for prefab and clone operations.
+Use application comparators only where sorting is requested. This avoids
+requiring unrelated ordering on every component. A missing copy function
+would need to fail before allocating the clone, with a migration path for
+existing prefabs.
+
+A world still retains bucket metadata and column capacity at their high
+water marks. Systems with constantly changing combinations may benefit
+from measuring empty bucket counts. A packed numeric store would need
+separate evidence for field access, ordering, component replacement and
+churn before changing the current object model.
 
 ## Release guidance
 
@@ -95,11 +96,11 @@ The reviewed checkout changes behavior for unknown types, shared managers, mutat
 
 ## Integration guidance
 
-Use an EntitySystem for an operation that visits matching entities individually. Retain a typed query for each hot pair of component types. Keep components small and reference heavy, immutable render assets externally. A fixed simulation step and a renderer can operate at different rates. Check each independently.
+Use an EntitySystem for an operation that visits matching entities individually. Retain a typed query for each hot pair of component types. Keep components small. Store large immutable rendering assets outside the world. A fixed simulation step and a renderer can operate at different rates. Check each independently.
 
-- A view is live. Inside a system, mutating a component's fields is immediate. Structural changes wait for the boundary before the next system. Outside systems, finish iterating or snapshot the IDs before changing membership.
-- Integer IDs are local to one world and can be reused. Avoid retaining IDs after destruction, including across asynchronous asset loads. A generation-aware handle would be a useful future API.
+- A view is live. Inside a system, mutating a component's fields is immediate. Structural changes wait for the boundary before the next system. Outside systems use `world.edit` when changing membership during a loop.
+- Integer IDs are local to one world and can be reused. Avoid retaining IDs after destruction, including across asynchronous asset loads. Capture `world.ref(id)` before awaiting a result.
 - A callback that throws can leave earlier writes committed. There is no rollback for arbitrary systems, serializers, observers or custom stores. A fixed-capacity store can run out of slots while applying decoded input. Use a fresh world for atomic replacement of a saved game.
-- JSON represents committed registered component data. It does not restore IDs, cross-entity references, pending queues, timers or systems. Unmapped serializers are treated as transient.
+- Save committed data with `VersionedWorldCodec` for linked entities. Neither codec saves pending queues, timers or systems. Unmapped components are transient.
 - Raw storage mutations bypass the entity manager. Reserve them for custom infrastructure. The contiguous implementation retains its high-water capacity and uses two 32-bit links per slot. Use the map-backed store for infrequent components at sparse IDs.
 - A SystemStats record groups matching system names. It measures eligible entities, which can differ from actual visits for custom processing. A real-time budget must also cover input, collision detection, game logic, GPU submission and display.

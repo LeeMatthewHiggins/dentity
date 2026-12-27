@@ -1,5 +1,13 @@
 ## Unreleased
 
+- Added `World.ref` for delayed work. Reads through expired or foreign references return null. Mutations throw.
+- Added `WorldBuilder`, read-only `ComponentColumn<T>`, `committedView` and `World.edit`. Component fields remain mutable.
+- A failed update now blocks further steps, drains and structural changes. Rebuild a fresh world instead of retrying callbacks. See the [lifecycle guide](docs/lifecycle.md).
+- Replaced per-archetype ID sets with insertion-ordered links. Cached views check new buckets incrementally. The standard manager clears only occupied columns on deletion.
+- Added versioned replacement saves with application keys and reference remapping. The original append codec remains available.
+- Added mixed workloads, Android profiling, allocation checks and native peer comparisons. Pull requests exercise Dart VM, Node, Flutter, API docs and a package dry run.
+- **Migration**. Use fresh empty storage for each world. Duplicate registrations in `World.create` now throw. Direct implementations of `SparseList<T>` must provide `Type get elementType => T;`. Subclasses inherit it. Use the public library import.
+
 - Added `World.create` for a default contiguous world and `query2<A, B>()` for repeated typed updates. Existing constructors remain available.
 - Preserved unrelated components during membership changes. Systems now commit structural edits at system boundaries. Fixed pending edits, clone and prefab snapshots, listener queue changes and deletion in worlds without systems.
 - Made unregistered query types fail explicitly and missing optional systems return null. Rejected nested steps and mismatched world managers. Reject sharing a component manager across entity managers or an entity manager across worlds.

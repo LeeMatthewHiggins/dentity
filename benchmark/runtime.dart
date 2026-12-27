@@ -97,9 +97,22 @@ void _run(int count, _Mode mode, bool reverse, Movement motion, String method) {
     world.process(delta: _step);
   }
 
+  bool matchesPosition(Position p, int ticks) {
+    final slot = p.slot;
+    final age = batch == 0 ? ticks : (ticks - 1 - slot ~/ batch) % 100 + 1;
+    final birth = batch == 0 || age > ticks ? 0 : ticks - age + 1;
+    final seconds = (birth == 0 ? ticks : age) * _step.inMicroseconds / 1e6;
+    final x = birth + (slot % 53 + 1) * seconds;
+    final y = -birth + (slot % 31 - 16) * seconds;
+    return p.x.isFinite &&
+        p.y.isFinite &&
+        (p.x - x).abs() <= 1e-8 &&
+        (p.y - y).abs() <= 1e-8;
+  }
+
   // Do not rely on asserts in AOT builds. Verify each slot independently of
   // the concrete ID allocation/recycling policy and without timing checks.
-  int verify(int ticks) {
+  void checkCounters(int ticks) {
     if (motion.visits != count * ticks ||
         world.frameCount != ticks ||
         world.worldTime != _step * ticks ||
@@ -107,22 +120,16 @@ void _run(int count, _Mode mode, bool reverse, Movement motion, String method) {
         world.getComponent<Position>(marker)?.slot != -1) {
       throw StateError('Mismatched world counters or marker at tick $ticks');
     }
+  }
+
+  int verify(int ticks) {
+    checkCounters(ticks);
     final seen = List.filled(count, false);
     int checksum = 0;
     for (final entity in motion.view) {
       final p = world.getComponent<Position>(entity)!;
       final slot = p.slot;
-      final age = batch == 0 ? ticks : (ticks - 1 - slot ~/ batch) % 100 + 1;
-      final birth = batch == 0 || age > ticks ? 0 : ticks - age + 1;
-      final seconds = (birth == 0 ? ticks : age) * _step.inMicroseconds / 1e6;
-      final x = birth + (slot % 53 + 1) * seconds;
-      final y = -birth + (slot % 31 - 16) * seconds;
-      if (seen[slot] ||
-          entity != ids[slot] ||
-          !p.x.isFinite ||
-          !p.y.isFinite ||
-          (p.x - x).abs() > 1e-8 ||
-          (p.y - y).abs() > 1e-8) {
+      if (seen[slot] || entity != ids[slot] || !matchesPosition(p, ticks)) {
         throw StateError(
             'Duplicate ID or wrong position at $slot, tick $ticks');
       }
@@ -174,14 +181,19 @@ void _run(int count, _Mode mode, bool reverse, Movement motion, String method) {
 void main(List<String> args) => run(args, Movement.new, 'getComponent');
 
 void run(List<String> args, Movement Function() system, String method) {
-  if (args.isNotEmpty && (args.length != 1 || args.single != '--reverse')) {
-    throw ArgumentError('Usage: runtime [--reverse]');
-  }
+  const full = [10000, 100000];
+  final (counts, reverse) = switch (args) {
+    [] => (full, false),
+    ['--reverse'] => (full, true),
+    // One replacement per churn step, with the same validation as a full run.
+    ['--smoke'] => (const [100], false),
+    _ => throw ArgumentError('Usage: runtime [--reverse | --smoke]'),
+  };
   final cases = [
-    for (final count in [10000, 100000])
+    for (final count in counts)
       for (final mode in _Mode.values) (count, mode)
   ];
-  for (final (count, mode) in args.isEmpty ? cases : cases.reversed) {
-    _run(count, mode, args.isNotEmpty, system(), method);
+  for (final (count, mode) in reverse ? cases.reversed : cases) {
+    _run(count, mode, reverse, system(), method);
   }
 }

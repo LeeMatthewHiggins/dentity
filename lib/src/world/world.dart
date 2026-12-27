@@ -1,4 +1,17 @@
-import 'package:dentity/dentity.dart';
+import 'dart:collection';
+
+import '../archetype/archetype.dart';
+import '../archetype/archetype_manager_big_int.dart';
+import '../sparse_list/contiguous_sparse_list.dart';
+import '../sparse_list/sparse_list.dart';
+import '../stats/stats.dart';
+
+part '../component/component.dart';
+part '../entity/entity.dart';
+part '../entity/entity_view.dart';
+part '../entity/entity_ref.dart';
+part '../system.dart';
+part 'world_builder.dart';
 
 /// An ordered simulation. Call [process] once per simulation step.
 class World {
@@ -13,11 +26,48 @@ class World {
   int _frameCount = 0;
   bool _busy = false;
 
+  /// True while stepping the world or draining its queues.
+  bool get isProcessing =>
+      _busy ||
+      _entityManager._runningSystem ||
+      _entityManager._flushing ||
+      _entityManager._writingColumns;
+
+  /// A failed world is for inspection only. Rebuild it before continuing.
+  bool get hasFailed => _entityManager.hasFailed;
+
+  /// Whether any spawns, deletions or ordered membership edits are waiting.
+  bool get hasPendingChanges => _entityManager.hasPendingChanges;
+
+  /// Capture this lifetime, including a spawn awaiting its first flush.
+  EntityRef ref(Entity entity) => _entityManager._ref(entity);
+
+  /// Return the live ID, or null for a pending, expired or foreign reference.
+  Entity? resolve(EntityRef ref) =>
+      _entityManager._owns(ref) && _entityManager.hasEntity(ref._slot)
+          ? ref._slot
+          : null;
+
   Duration get worldTime => _worldTime;
   int get frameCount => _frameCount;
 
+  /// Bind a read-only column once. This never flushes pending entities.
+  ComponentColumn<T> column<T extends Component>() {
+    final column = _componentManager.getComponentArray(T);
+    if (column == null) throw ArgumentError('Unregistered component $T');
+    return ComponentColumn<T>._(column);
+  }
+
+  /// Apply membership edits in order at the end of [changes]. This lets
+  /// callers safely edit a live view outside a system. Spawns and deletions
+  /// still need a flush. A thrown error fails the world just like a system.
+  void edit(void Function() changes) {
+    if (isProcessing) throw StateError('Cannot nest a structural edit');
+    _entityManager._runEdits(changes);
+  }
+
   /// Use contiguous storage for the given concrete component types.
-  /// For custom storage or archetypes, use the original [World] constructor.
+  /// Use [WorldBuilder] for typed storage or [World] for custom managers.
   factory World.create({
     required Iterable<Type> components,
     Iterable<System> systems = const [],
@@ -25,10 +75,16 @@ class World {
     bool enableStats = false,
   }) {
     RangeError.checkNotNegative(initialCapacity, 'initialCapacity');
+    final types = <Type>{};
+    for (final type in components) {
+      if (!types.add(type)) {
+        throw ArgumentError('Duplicate registration: $type');
+      }
+    }
     final storage = ComponentManager(
       archetypeManagerFactory: ArchetypeManagerBigInt.new,
       componentArrayFactories: {
-        for (final type in components)
+        for (final type in types)
           type: () => ContiguousSparseList<Component>(
               preallocateSize: initialCapacity, growStep: 256),
       },
@@ -62,12 +118,16 @@ class World {
 
   /// Commit pending creations and deletions without advancing simulation time.
   void flushEntityQueues() {
-    if (_busy) throw StateError('Cannot flush during a world update');
+    if (isProcessing) throw StateError('Cannot flush during a world update');
+    _entityManager._checkHealthy();
     _busy = true;
     try {
       _entityManager.processCreationQueue();
       _entityManager.processDeletionQueue();
       if (stats != null) _entityManager.updateArchetypeStats();
+    } catch (_) {
+      _entityManager._failed = true;
+      rethrow;
     } finally {
       _busy = false;
     }
@@ -76,9 +136,13 @@ class World {
   /// Apply creations, then run systems in order. Changes to fields are immediate.
   /// Component membership and deletions commit between systems. Spawns inside
   /// a system wait for the next step or an explicit flush outside the step.
+  ///
+  /// If a system or commit throws, [hasFailed] becomes true. Rebuild from
+  /// a known state. Earlier writes can remain visible and retries throw.
   void process({Duration delta = const Duration(milliseconds: 16)}) {
-    if (_busy) throw StateError('Cannot re-enter World.process');
+    if (isProcessing) throw StateError('Cannot re-enter World.process');
     if (delta.isNegative) throw ArgumentError.value(delta, 'delta');
+    _entityManager._checkHealthy();
     _busy = true;
     try {
       _entityManager.processCreationQueue();
@@ -105,6 +169,9 @@ class World {
         stats!.setFrameCount(stats!.frameCount + 1);
         stats!.setWorldTime(stats!.worldTime + delta);
       }
+    } catch (_) {
+      _entityManager._failed = true;
+      rethrow;
     } finally {
       _busy = false;
     }
@@ -136,7 +203,8 @@ class World {
 extension EntityViewOnWorld on World {
   /// Live view. Outside systems the default also commits pending creations.
   EntityView view(Archetype archetype, {bool autoFlush = true}) {
-    if (autoFlush && !_busy) {
+    if (autoFlush && !isProcessing) {
+      _entityManager._checkHealthy();
       _busy = true;
       try {
         _entityManager.processCreationQueue();
@@ -147,6 +215,10 @@ extension EntityViewOnWorld on World {
     }
     return _entityManager.getOrCreateView(archetype);
   }
+
+  /// Read committed membership without running callbacks or applying spawns.
+  EntityView committedView(Set<Type> types) =>
+      viewForTypes(types, autoFlush: false);
 
   EntityView viewForTypes(Set<Type> types, {bool autoFlush = true}) =>
       view(_componentManager.archetypeManager.getArchetype(types),
@@ -171,11 +243,21 @@ class Query2<A extends Component, B extends Component> {
 
   Query2._(this.entities, this._a, this._b);
 
+  @pragma('vm:prefer-inline')
   void forEach(void Function(Entity entity, A a, B b) visit) {
     final a = _a;
     final b = _b;
-    for (final id in entities) {
-      visit(id, a[id] as A, b[id] as B);
+    final ids = entities._entities;
+    if (ids is _MatchingEntities) {
+      for (final bucket in ids._buckets) {
+        for (final id in bucket) {
+          visit(id, a[id] as A, b[id] as B);
+        }
+      }
+    } else {
+      for (final id in ids) {
+        visit(id, a[id] as A, b[id] as B);
+      }
     }
   }
 }

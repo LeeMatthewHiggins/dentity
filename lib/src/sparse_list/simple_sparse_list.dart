@@ -1,4 +1,4 @@
-import 'package:dentity/dentity.dart';
+import 'sparse_list.dart';
 
 class SimpleSparseList<T> extends SparseList<T> {
   final Map<int, T> _data = {};

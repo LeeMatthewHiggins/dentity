@@ -1,4 +1,4 @@
-import 'package:dentity/dentity.dart';
+import 'archetype.dart';
 
 /// A bit per registered type, including types beyond the machine word size.
 class ArchetypeManagerBigInt implements ArchetypeManagerInterface {
@@ -26,7 +26,7 @@ class ArchetypeManagerBigInt implements ArchetypeManagerInterface {
       if (index == null) {
         throw ArgumentError.value(type, 'componentTypes', 'Unregistered type');
       }
-      mask |= _bits[index];
+      mask = identical(mask, BigInt.zero) ? _bits[index] : mask | _bits[index];
     }
     return mask;
   }

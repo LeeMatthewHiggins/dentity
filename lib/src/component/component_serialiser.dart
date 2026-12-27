@@ -1,4 +1,4 @@
-import 'package:dentity/dentity.dart';
+import '../world/world.dart';
 
 typedef ComponentRepresentation = Object;
 

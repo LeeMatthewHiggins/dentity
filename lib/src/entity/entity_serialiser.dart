@@ -1,4 +1,5 @@
-import 'package:dentity/dentity.dart';
+import '../component/component_serialiser.dart';
+import '../world/world.dart';
 
 typedef EntityRepresentation = Object;
 

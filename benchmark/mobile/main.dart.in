@@ -1,0 +1,75 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:isolate';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import 'optimized/mixed.dart' as optimized;
+import 'pr10/mixed.dart' as pr10;
+
+Future<void> main() async {
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+  final reverse = binding.platformDispatcher.defaultRouteName == '/reverse';
+  final status = ValueNotifier('Preparing');
+  runApp(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: ColoredBox(
+        color: const Color(0xff081729),
+        child: Center(
+          child: ValueListenableBuilder<String>(
+            valueListenable: status,
+            builder: (_, label, _) => Text(
+              'Dentity · Android profile\n\n$label',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 22, color: Color(0xffadf4e1)),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  const display = MethodChannel('dentity/profile');
+  try {
+    if (!kProfileMode) throw StateError('Use flutter build apk --profile');
+    await display.invokeMethod<void>('begin');
+    const revisions = ['pr10', 'optimized'];
+    for (final revision in reverse ? revisions.reversed : revisions) {
+      status.value = 'Measuring $revision';
+      // The host may be backgrounded between revisions. Waiting on a UI frame
+      // would stall a CPU benchmark whenever Android suspends drawing.
+      await Future<void>.delayed(const Duration(seconds: 1));
+      // Run each revision in a fresh Dart isolate. Send the collected JSON to
+      // the UI isolate only after the workload and all checks have completed.
+      final rows = await Isolate.run(() => _run(revision, reverse));
+      for (final row in rows) {
+        final data = jsonDecode(row) as Map<String, dynamic>;
+        debugPrintSynchronously(
+            'DENTITY_ROW ${jsonEncode({'revision': revision, ...data})}');
+      }
+    }
+    status.value = 'Complete';
+    debugPrintSynchronously('DENTITY_DONE');
+  } catch (error, stack) {
+    status.value = 'Benchmark failed';
+    debugPrintSynchronously('DENTITY_ERROR $error\n$stack');
+  } finally {
+    await display.invokeMethod<void>('end');
+  }
+}
+
+Future<List<String>> _run(String revision, bool reverse) async {
+  final lines = <String>[];
+  final args = [if (reverse) '--reverse'];
+  final benchmark = revision == 'pr10' ? pr10.main : optimized.main;
+  await runZoned(
+    () => benchmark(args),
+    zoneSpecification: ZoneSpecification(
+      print: (_, _, _, message) => lines.add(message),
+    ),
+  );
+  return lines;
+}

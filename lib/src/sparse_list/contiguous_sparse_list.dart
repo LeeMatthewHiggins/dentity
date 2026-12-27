@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:dentity/dentity.dart';
+import 'sparse_list.dart';
 
 const int _defaultPreallocateSize = 16384;
 const int _defaultGrowStep = 8192;

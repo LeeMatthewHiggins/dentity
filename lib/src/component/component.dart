@@ -1,9 +1,8 @@
-import 'package:dentity/src/archetype/archetype.dart';
-import 'package:dentity/src/entity/entity.dart';
-import 'package:dentity/src/sparse_list/contiguous_sparse_list.dart';
-import 'package:dentity/src/sparse_list/sparse_list.dart';
+part of '../world/world.dart';
 
+/// Data stored by concrete runtime type. Queries never call [compareTo].
 abstract class Component extends Object implements Comparable {
+  /// Copy this component for a clone or prefab. Copy mutable children too.
   Component clone();
 }
 
@@ -39,6 +38,7 @@ abstract class ComponentManagerInterface
 
 class ComponentManager
     implements ComponentManagerInterface, ComponentManagerListener {
+  static final _owners = Expando<bool>();
   final Map<Type, SparseList<Component>> _componentArrays = {};
   late final List<SparseList<Component>?> _indexedComponentArrays;
   final Map<Type, int> _typeIndexCache = {};
@@ -61,6 +61,10 @@ class ComponentManager
 
     for (var entry in componentArrayFactories.entries) {
       final list = entry.value();
+      if (_owners[list] == true || list.isNotEmpty) {
+        throw ArgumentError('Provide a fresh, empty column for ${entry.key}');
+      }
+      _owners[list] = true;
       _componentArrays[entry.key] = list;
       final index = _archetypeManager.getTypeIndex(entry.key);
       if (index != null) {
@@ -149,6 +153,11 @@ class ComponentManager
         ? components
         : components.toList(growable: false);
     validateComponents(entity, batch);
+    _writeComponents(entity, batch);
+  }
+
+  // The entity manager preflights the entire batch before queueing it.
+  void _writeComponents(Entity entity, List<Component> batch) {
     for (final component in batch) {
       final array = _componentArrays[component.runtimeType]!;
       final previous = array[entity];
@@ -161,9 +170,22 @@ class ComponentManager
     }
   }
 
+  List<SparseList<Component>> _columnsFor(Archetype mask) {
+    final types = _archetypeManager.getComponentTypes(mask).toSet();
+    // Preserve registration order for component observers, even when a
+    // custom archetype manager returns types in a different order.
+    return [
+      for (final entry in _componentArrays.entries)
+        if (types.contains(entry.key)) entry.value
+    ];
+  }
+
   @override
-  void removeAllComponents(Entity entity) {
-    for (var componentArray in _componentArrays.values) {
+  void removeAllComponents(Entity entity) =>
+      _clearColumns(entity, _componentArrays.values);
+
+  void _clearColumns(Entity entity, Iterable<SparseList<Component>> columns) {
+    for (final componentArray in columns) {
       final component = componentArray[entity];
       if (component == null) {
         continue;
@@ -182,6 +204,10 @@ class ComponentManager
         throw ArgumentError('No component store for $type');
       }
     }
+    _removeValidated(entity, types);
+  }
+
+  void _removeValidated(Entity entity, Iterable<Type> types) {
     for (final type in types) {
       final componentArray = _componentArrays[type]!;
       final component = componentArray[entity];

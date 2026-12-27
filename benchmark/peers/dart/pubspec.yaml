@@ -1,0 +1,13 @@
+name: dentity_dart_peers
+publish_to: none
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  dartemis: 0.10.1
+  ecsly: 0.1.0
+  tecs: 1.0.12
+
+dev_dependencies:
+  lints: 6.0.0

@@ -1,4 +1,6 @@
-import 'package:dentity/dentity.dart';
+import '../component/component_serialiser.dart';
+import '../world/world.dart';
+import 'entity_serialiser.dart';
 
 class EntitySerialiserJson extends EntitySerialiser {
   static const String typeField = '_type';

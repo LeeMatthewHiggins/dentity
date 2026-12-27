@@ -1,4 +1,4 @@
-import 'package:dentity/dentity.dart';
+part of '../world/world.dart';
 
 /// A live, cached query for an inclusive set of component types.
 class EntityView extends Iterable<Entity> {
