@@ -28,10 +28,14 @@ class BenchmarkResult {
   double get durationMicros => duration.inMicroseconds.toDouble();
   double get durationNanos => duration.inMicroseconds * 1000.0;
 
-  double get operationsPerSecond => durationMicros > 0 ? (operations / durationMicros) * 1000000 : 0;
-  double get entitiesPerSecond => durationMicros > 0 ? (entityCount / durationMicros) * 1000000 : 0;
-  double get nanosPerOperation => operations > 0 ? durationNanos / operations : 0;
-  double get nanosPerEntity => entityCount > 0 ? durationNanos / entityCount : 0;
+  double get operationsPerSecond =>
+      durationMicros > 0 ? (operations / durationMicros) * 1000000 : 0;
+  double get entitiesPerSecond =>
+      durationMicros > 0 ? (entityCount / durationMicros) * 1000000 : 0;
+  double get nanosPerOperation =>
+      operations > 0 ? durationNanos / operations : 0;
+  double get nanosPerEntity =>
+      entityCount > 0 ? durationNanos / entityCount : 0;
 }
 
 class StatsOverheadResult extends BenchmarkResult {
@@ -49,12 +53,12 @@ class StatsOverheadResult extends BenchmarkResult {
           duration: durationWithStats - durationWithoutStats,
         );
 
-  double get overheadPercent =>
-      durationWithoutStats.inMicroseconds > 0
-          ? ((durationWithStats.inMicroseconds - durationWithoutStats.inMicroseconds) /
-                  durationWithoutStats.inMicroseconds) *
-              100
-          : 0;
+  double get overheadPercent => durationWithoutStats.inMicroseconds > 0
+      ? ((durationWithStats.inMicroseconds -
+                  durationWithoutStats.inMicroseconds) /
+              durationWithoutStats.inMicroseconds) *
+          100
+      : 0;
 
   int get durationWithoutStatsMs => durationWithoutStats.inMilliseconds;
   int get durationWithStatsMs => durationWithStats.inMilliseconds;
@@ -65,11 +69,13 @@ class Benchmarks {
     int entityCount = BenchmarkConstants.mediumEntityCount,
     bool enableStats = false,
   }) {
+    RangeError.checkNotNegative(entityCount, 'entityCount');
     final world = createBasicExampleWorld(enableStats: enableStats);
     final sw = Stopwatch()..start();
     for (var i = 0; i < entityCount; i++) {
       world.createEntity({Position(0, 0), Velocity(1, 1)});
     }
+    world.flushEntityQueues();
     sw.stop();
 
     return BenchmarkResult(
@@ -86,11 +92,15 @@ class Benchmarks {
     int runTimes = BenchmarkConstants.defaultRunTimes,
     bool enableStats = false,
   }) {
+    RangeError.checkNotNegative(entityCount, 'entityCount');
+    RangeError.checkNotNegative(runTimes, 'runTimes');
     final world = createBasicExampleWorld(enableStats: enableStats);
     for (var i = 0; i < entityCount; i++) {
       world.createEntity({Position(0, 0), Velocity(1, 1)});
     }
 
+    world.flushEntityQueues();
+    world.stats?.reset();
     final sw = Stopwatch()..start();
     for (var i = 0; i < runTimes; i++) {
       world.process();
@@ -110,16 +120,20 @@ class Benchmarks {
     int entityCount = BenchmarkConstants.mediumEntityCount,
     bool enableStats = false,
   }) {
+    RangeError.checkNotNegative(entityCount, 'entityCount');
     final world = createBasicExampleWorld(enableStats: enableStats);
     final entities = <Entity>[];
     for (var i = 0; i < entityCount; i++) {
       entities.add(world.createEntity({Position(0, 0), Velocity(1, 1)}));
     }
 
+    world.flushEntityQueues();
+    world.stats?.reset();
     final sw = Stopwatch()..start();
     for (var i = 0; i < entityCount; i++) {
       world.destroyEntity(entities[i]);
     }
+    world.flushEntityQueues();
     sw.stop();
 
     return BenchmarkResult(
@@ -135,24 +149,25 @@ class Benchmarks {
     int entityCount = BenchmarkConstants.mediumEntityCount,
     bool enableStats = true,
   }) {
+    RangeError.checkNotNegative(entityCount, 'entityCount');
     final world = createBasicExampleWorld(enableStats: enableStats);
     final entities = <Entity>[];
 
     for (var i = 0; i < entityCount; i++) {
       entities.add(world.createEntity({Position(0, 0), Velocity(1, 1)}));
     }
-    world.process();
-
+    world.flushEntityQueues();
+    world.stats?.reset();
     final sw = Stopwatch()..start();
     for (var i = 0; i < entityCount; i++) {
       world.destroyEntity(entities[i]);
     }
-    world.process();
+    world.flushEntityQueues();
 
     for (var i = 0; i < entityCount; i++) {
       world.createEntity({Position(0, 0), Velocity(1, 1)});
     }
-    world.process();
+    world.flushEntityQueues();
     sw.stop();
 
     return BenchmarkResult(
@@ -168,6 +183,7 @@ class Benchmarks {
     int runTimes = BenchmarkConstants.defaultRunTimes,
     bool enableStats = true,
   }) {
+    RangeError.checkNotNegative(runTimes, 'runTimes');
     final world = createBasicExampleWorld(enableStats: enableStats);
     final entities = <Entity>[];
     int totalOps = 0;
@@ -180,10 +196,12 @@ class Benchmarks {
           entities.add(world.createEntity({Position(0, 0), Velocity(1, 1)}));
           totalOps++;
         }
+        world.flushEntityQueues();
       }
 
       if (frame % 15 == 0 && entities.isNotEmpty) {
         world.destroyEntity(entities.removeLast());
+        world.flushEntityQueues();
         totalOps++;
       }
 
@@ -211,7 +229,8 @@ class Benchmarks {
     int runTimes = BenchmarkConstants.defaultRunTimes,
   }) {
     const warmupRuns = 50;
-    const measurementRuns = 1000;
+    RangeError.checkNotNegative(entityCount, 'entityCount');
+    RangeError.checkNotNegative(runTimes, 'runTimes');
 
     final worldWithoutStats = createBasicExampleWorld(enableStats: false);
     final worldWithStats = createBasicExampleWorld(enableStats: true);
@@ -226,14 +245,15 @@ class Benchmarks {
       worldWithStats.process();
     }
 
+    worldWithStats.stats!.reset();
     final swWithoutStats = Stopwatch()..start();
-    for (var i = 0; i < measurementRuns; i++) {
+    for (var i = 0; i < runTimes; i++) {
       worldWithoutStats.process();
     }
     swWithoutStats.stop();
 
     final swWithStats = Stopwatch()..start();
-    for (var i = 0; i < measurementRuns; i++) {
+    for (var i = 0; i < runTimes; i++) {
       worldWithStats.process();
     }
     swWithStats.stop();
@@ -242,7 +262,7 @@ class Benchmarks {
       durationWithoutStats: swWithoutStats.elapsed,
       durationWithStats: swWithStats.elapsed,
       entityCount: entityCount,
-      operations: measurementRuns * entityCount,
+      operations: runTimes * entityCount,
       stats: worldWithStats.stats,
     );
   }

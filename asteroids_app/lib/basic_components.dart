@@ -102,19 +102,15 @@ class Lifetime extends Component {
   }
 }
 
-class MovementSystem extends EntitySystem {
-  @override
-  Set<Type> get filterTypes => const {Position, Velocity};
+class MovementSystem extends System {
+  late final _moving = world.query2<Position, Velocity>();
 
   @override
-  void processEntity(
-    Entity entity,
-    ComponentManagerReadOnlyInterface componentManager,
-    Duration delta,
-  ) {
-    final position = componentManager.getComponent<Position>(entity)!;
-    final velocity = componentManager.getComponent<Velocity>(entity)!;
-    position.x += velocity.x;
-    position.y += velocity.y;
+  void process(Duration delta) {
+    // In this demo velocities are pixels per simulation tick.
+    _moving.forEach((id, position, velocity) {
+      position.x += velocity.x;
+      position.y += velocity.y;
+    });
   }
 }
