@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'verify_results.dart';
+
 /// A result label, precompiled executable and expected workload method.
 final class NumericVariant {
   const NumericVariant(this.name, this.binary, this.method, [this.flag]);
@@ -95,27 +97,10 @@ void _validate(List<String> lines, NumericVariant variant, bool reverse,
       'checksum': checksum,
     };
     final context = '${variant.name} row ${i + 1}';
-    for (final MapEntry(:key, :value) in expected.entries) {
-      if (row[key] != value) {
-        throw StateError('$context expected $key=$value, got ${row[key]}');
-      }
-    }
-    _checkMetadata(row, peer, context, environment);
+    verifyResult(row, expected,
+        context: context, peer: peer, environment: environment);
     _checkTimings(row, context);
     output.writeln(jsonEncode({...row, 'variant': variant.name}));
-  }
-}
-
-void _checkMetadata(Map<String, dynamic> row, bool peer, String context,
-    Map<String, String> environment) {
-  final fields = peer ? ['os', 'entt', 'compiler'] : ['os', 'dart'];
-  for (final field in fields) {
-    final value = row[field];
-    if (value is! String ||
-        value.isEmpty ||
-        (environment[field] ??= value) != value) {
-      throw StateError('$context missing or inconsistent $field');
-    }
   }
 }
 

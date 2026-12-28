@@ -1,6 +1,10 @@
 # Dentity simulation benchmarks
 
-For the current checkout, see [bulk entity replacement and EnTT](LIFECYCLE.md).
+Start with [typed queries, dense groups and EnTT](QUERIES.md) for the
+current checkout. It covers two through five components, tag exclusions,
+sparse matches and membership changes.
+
+For the previous run, see [bulk entity replacement and EnTT](LIFECYCLE.md).
 It compares ordinary creation, manual component reuse and reusable batches
 against Dentity 2.0.0. The [packed movement study](NUMERIC.md) covers the
 changes that led to 2.0.0.

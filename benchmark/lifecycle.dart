@@ -81,9 +81,12 @@ class _ReusablePacked extends PackedMotion {
   runtime.Population populate(int count) => _Pool(this, count, bulk);
 }
 
+runtime.Population objectBatch(runtime.Movement movement, int count) =>
+    _Pool(movement, count, true);
+
 class _ReusableObjects extends QueryMovement {
   @override
-  runtime.Population populate(int count) => _Pool(this, count, true);
+  runtime.Population populate(int count) => objectBatch(this, count);
 }
 
 runtime.Movement Function() _factory(String method) => switch (method) {

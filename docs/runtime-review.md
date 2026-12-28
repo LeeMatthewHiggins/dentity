@@ -45,6 +45,12 @@ Use `EntityRef` across delays, `query2` for repeated component pairs and `commit
 
 For a game like Pocket Rally, bind the car and driver columns once per system with `query2`. For a simulation like Ring Miner, use a committed view so that reading an asteroid does not trigger a spawn. Keep fragment creation and deletion in the simulation and flush before the renderer handles the cut.
 
+The [query and change tracking example](../example/damage.dart) shows how a
+renderer can drain one set of touched entities after several updates.
+For the current checkout, see [the query comparison](../benchmark/QUERIES.md)
+and [batch measurements](../benchmark/LIFECYCLE.md). The earlier results
+below remain tied to their original revisions.
+
 ## Improvements since PR #10
 
 | Issue | What changed | Evidence |

@@ -29,6 +29,7 @@ run `dart pub get` once, then pick an example.
 | `dart run example/safe_updates.dart` | Handle a delayed hit after an ID is reused or the scene resets. |
 | `dart run example/packed_vectors.dart` | Move a ship with packed vectors while a beacon stays still. |
 | `dart run example/reusable_batch.dart` | Recycle one projectile while a second keeps moving. Requires the new batch API in this checkout. |
+| `dart run example/damage.dart` | Filter invulnerable ships, apply damage and refresh only the hulls that changed. |
 
 ## Move an entity
 
@@ -121,7 +122,44 @@ when rebuilding a scene and supply fresh systems on each call.
 | Visit entities with a custom filter | Extend `EntitySystem`, override `filterTypes` and implement `processEntity`. |
 | Find a system | `world.getSystem<Move>()` returns the first matching system or null. |
 
-Views are live. Reusing a view across frames picks up matching spawns and removals. Dentity caches views by archetype, the set of component types. An unregistered type in a filter throws `ArgumentError`.
+The following APIs are available in this checkout after 2.0.0. Bind a
+`query2` through `query6` to receive the ID and components in the order
+you specified. `exclude` skips an entity if it has **any** excluded type.
+This [damage example](https://github.com/LeeMatthewHiggins/dentity/blob/main/example/damage.dart) only refreshes the display when
+a hit penetrates the armour.
+
+```dart
+final hits = world.query3<Hull, Hit, Armour>(
+  exclude: {Invulnerable},
+  autoFlush: false,
+);
+final changes = world.trackChanges<Hull>();
+hits.forEach((id, hull, hit, armour) {
+  final damage = hit.power - armour.rating;
+  if (damage > 0) {
+    hull.hp -= damage;
+    world.markChanged<Hull>(id);
+  }
+});
+for (final ref in changes.drain()) {
+  print(ref.read<Hull>(world)?.hp);
+}
+changes.dispose();
+```
+
+Keep the query and tracker between steps in a game. Use `patch` for a
+single field edit. Ordinary Dart assignments require `markChanged`.
+Committed additions, replacements, removals and `addScaled` updates are
+tracked automatically. Each consumer drains its own set of lifetimes.
+
+For independent updates, try `group2` through `group6` with the same arguments.
+Groups keep dense arrays of component references. They cost memory, can
+reorder visits after removal and can slow frequent edits. Start with an
+ordered query for collisions or game rules that depend on order.
+[Read the lifecycle guide](https://github.com/LeeMatthewHiggins/dentity/blob/main/docs/lifecycle.md#queries-groups-and-change-tracking)
+and [compare timings](https://github.com/LeeMatthewHiggins/dentity/blob/main/benchmark/QUERIES.md) before choosing.
+
+Views are live. Reusing a view across frames picks up matching spawns and removals. Dentity caches views by required and excluded component types. An unregistered type in a filter throws `ArgumentError`.
 
 A system receives a read-only interface to component storage. The components themselves are mutable. Edit their fields directly, and use `world.addComponents(id, [Velocity(4)])` or `world.removeComponents(id, [Velocity])` to change membership. Writing to raw component arrays bypasses view tracking. Outside a system, wrap a loop that changes membership in `world.edit(() { ... })`. Dentity applies the edits in order after the loop.
 
@@ -371,9 +409,10 @@ class MoveOne extends EntitySystem {
 
 ## Contributing
 
-From a source checkout, run `dart analyze lib test example`, `dart test`
+From a source checkout, run `dart analyze lib`, `dart analyze test`, `dart analyze example`, `dart test`
 and `dallow analyze .`.
-The [contributor checklist](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/docs/ci.md) covers the minimum SDK, Node,
+Regenerate the typed query code with `dart tool/generate_queries.dart` after changing its template.
+The [contributor checklist](https://github.com/LeeMatthewHiggins/dentity/blob/main/docs/ci.md) covers the minimum SDK, Node,
 Flutter consumers, package checks and reproducible benchmark diagnostics.
 
 [MIT license](https://github.com/LeeMatthewHiggins/dentity/blob/main/LICENSE) · [We Are Mobile First](https://www.wearemobilefirst.com)

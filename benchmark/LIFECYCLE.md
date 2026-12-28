@@ -1,5 +1,7 @@
 # Reusing entities and component storage
 
+Measured on the lifecycle branch at `6f26d81`. See [the next comparison](QUERIES.md) for typed groups and exclusions.
+
 For 100,000 movers with 1,000 replacements per step, a reusable batch took
 **0.223 ms** compared with **0.648 ms** in Dentity 2.0.0. The existing
 `createEntity` path also improved to **0.244 ms** with fresh components.
