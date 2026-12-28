@@ -6,6 +6,12 @@ It uses no publishing secrets and requests no deployment permissions. The
 [Pages workflow](../.github/workflows/deploy-demos.yml) handles demo releases
 separately.
 
+## WebAssembly examples
+
+Install stable Flutter and run `dart tool/build_pages.dart` from the checkout. Serve `build/pages/` over HTTP and open `/dentity/`. The build includes both Flutter apps and the [Dart examples](../example/) with their source. Check the browser console for errors, run each example and confirm that the profiler completes all four workloads.
+
+The Pages workflow stores a `dentity-wasm` preview artifact for seven days on pull requests and deploys only from `main`. Use [the gallery](https://leematthewhiggins.github.io/dentity/) to verify a deployment.
+
 ## Dart VM
 
 Run these commands from the repository root with **Dart 3.4.3** (the minimum
@@ -15,6 +21,7 @@ Keep the workflow matrix in sync with the package's SDK constraint.
 
 ```sh
 dart pub get
+dart analyze bin
 dart analyze lib
 dart analyze example
 dart analyze test

@@ -156,7 +156,6 @@ class ComponentManager
     _writeComponents(entity, batch);
   }
 
-  // No prior value is needed in default storage without listeners.
   void _writeDirect(Entity id, List<Component> batch) {
     if (_observers.isNotEmpty) return _writeComponents(id, batch);
     for (var i = 0; i < batch.length; i++) {

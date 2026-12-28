@@ -13,8 +13,7 @@ abstract class EntityManagerListener {
   );
 }
 
-// Use a concrete type for the pending table. Storing a record here made
-// each checked list write expensive in native AOT builds.
+// Record type checks made pending table writes expensive in AOT builds.
 final class _Spawn {
   _Spawn(this.components, [this._layout]);
   final List<Component> components;
@@ -22,16 +21,14 @@ final class _Spawn {
   _SpawnLayout get layout => _layout!;
 }
 
-// Column order follows the input, including repeated types. A reusable row
-// keeps this binding even if a different prefab is queued in between.
+// Preserve duplicate types and input order when reusing a row binding.
 final class _SpawnLayout {
   _SpawnLayout(this.mask, this.types, this.columns);
   final Archetype mask;
   final List<Type> types;
   final List<SparseList<Component>>? columns;
 
-  // Contiguous column capacity never shrinks. A smaller recycled ID can
-  // reuse this exact layout's successful preflight.
+  // Contiguous columns never shrink, so a smaller recycled ID still fits.
   int validatedThrough = -1;
 
   bool matches(List<Component> row) {
@@ -44,20 +41,16 @@ final class _SpawnLayout {
 }
 
 class EntityManager implements EntityManagerListener {
-  // Weak keys keep the ownership check local to construction without
-  // retaining old scenes or adding a public setter to ComponentManager.
+  // Weak keys enforce exclusive ownership without retaining old scenes.
   static final _claimedStorage = Expando<bool>();
 
-  // IDs are allocated monotonically or reused. Direct slots avoid hashing
-  // and periodic map reallocation when a scene constantly replaces entities.
   final List<_Bucket?> _bucketById = [];
   final Map<Archetype, _Bucket> _entitiesByArchetype = {};
 
   // Bucket identities and creation order are stable, even when emptied.
   final List<_Bucket> _buckets = [];
 
-  // One pair of links per slot, shared across all archetypes. Every live
-  // entity belongs to exactly one bucket, and IDs can move between buckets.
+  // All buckets share one pair of links per slot because membership is exclusive.
   var _next = Int32List(0);
   var _previous = Int32List(0);
   int _live = 0;
@@ -66,19 +59,15 @@ class EntityManager implements EntityManagerListener {
   final ArchetypeManagerInterface _archetypeManager;
   final Map<Archetype, Queue<Entity>> _recycleBin = {};
   final Set<Queue<Entity>> _nonEmptyBins = {};
-  // The same archetype often fills an entire spawn or deletion batch.
-  // Bins and buckets retain their identity even when temporarily empty.
   Archetype? _lastFreedMask;
   Queue<Entity>? _lastBin;
   _Bucket? _lastBucket;
 
   List<EntityManagerListener> _observers = const [];
-  // The per-slot flag deduplicates requests, including another request from
-  // onEntityWillDestroy for the slot currently being removed.
+  // Deduplicate even a repeated request from onEntityWillDestroy.
   final _deletionQueue = Queue<Entity>();
   var _deleting = Uint8List(0);
-  // A pending slot isn't in a live archetype yet, so its existing links
-  // can keep creation order and support cancellation in constant time.
+  // A pending ID has no bucket. Reuse its links for constant-time cancellation.
   late final _creationQueue = _Bucket(this, Object());
   List<_BatchSlot?>? _batchSlots;
   final _pending = <_Spawn?>[];
@@ -105,8 +94,7 @@ class EntityManager implements EntityManagerListener {
     if (_failed) throw StateError('Update failed. Create a fresh World.');
   }
 
-  // Identity is the generation. Only tracked slots allocate a token, and
-  // recycling clears the slot before its ID can be allocated again.
+  // Token identity is the generation. Clear it before reusing the slot.
   List<EntityRef?>? _refs;
 
   EntityRef _ref(Entity id) {
@@ -215,8 +203,7 @@ class EntityManager implements EntityManagerListener {
     return _reserve(_Spawn(list));
   }
 
-  // A custom capacity check can call back into the world while the chosen
-  // ID is still free. Block nested reservations until this one is queued.
+  // A custom capacity check can reenter before this ID is reserved.
   Entity _reserve(_Spawn spawn) {
     _writingColumns = true;
     try {
@@ -263,8 +250,7 @@ class EntityManager implements EntityManagerListener {
     return entity;
   }
 
-  // Links use -1 for an absent neighbor. Allocate the three compact tables
-  // together and keep their capacity when the world recycles IDs.
+  // A missing link is -1. All three tables grow together.
   void _appendSlot(Entity id) {
     if (id == _next.length) {
       if (id > 0x7fffffff) throw StateError('Entity index exceeds 32 bits');
@@ -277,10 +263,8 @@ class EntityManager implements EntityManagerListener {
     _pending.add(null);
   }
 
-  // Re-entering while a column and its bucket disagree could unlink an ID
-  // twice. Entity listeners run only after these short critical sections.
-  // Named arguments keep the critical section synchronous without allocating
-  // a closure and a captured context on each component write or deletion.
+  // Reentry while a column and its bucket disagree could unlink an ID twice.
+  // Pass values directly to avoid allocating a closure for each write.
   void _mutateColumns(Entity id,
       {List<Component>? add, Iterable<Type>? remove, _Bucket? clear}) {
     _writingColumns = true;
@@ -346,8 +330,7 @@ class EntityManager implements EntityManagerListener {
     }
   }
 
-  // Snapshot only the count. Listeners may edit a later spawn's components
-  // or append new requests, but nested drains cannot unlink a queued slot.
+  // Snapshot the count only. Listeners can edit later spawns or append requests.
   void _commitCreations(int count) {
     for (var i = 0; i < count; i++) {
       final entity = _creationQueue._first;
@@ -403,7 +386,6 @@ class EntityManager implements EntityManagerListener {
         if (pending != null) {
           _creationQueue.remove(entity);
           _pending[entity] = null;
-          // Created and destroyed inside a system before its first drain.
           _recycle(entity, pending.layout.mask);
         } else {
           onEntityWillDestroy(entity);
@@ -429,8 +411,7 @@ class EntityManager implements EntityManagerListener {
     }
   }
 
-  // An entity can die with a different set of components than it started
-  // with. Reuse a compatible free ID before growing the world's storage.
+  // Membership can change before deletion. Try another free ID before growing.
   (Queue<Entity>?, Entity) _findFreeSlot(List<Component> components) {
     final next = _bucketById.length;
     if (_nonEmptyBins.isEmpty) return (null, next);
@@ -614,8 +595,7 @@ class EntityManager implements EntityManagerListener {
     }
   }
 
-  // Copy on subscription changes, not on each notification. Listeners can
-  // subscribe or unsubscribe while a callback is running.
+  // Listeners can unsubscribe mid-callback. Copy only on subscription changes.
   void addObserver(EntityManagerListener observer) {
     _observers = [..._observers, observer];
   }
@@ -665,8 +645,7 @@ final class _Bucket extends Iterable<Entity> {
   int _revision = 0;
   _DenseRows? _dense;
 
-  // Repeated tag changes usually toggle between the same two buckets.
-  // Cache one transition in each direction, with bounded space per bucket.
+  // Cache one transition each way for repeated tag toggles.
   BigInt? _added, _removed, _union, _difference;
 
   BigInt withAdded(BigInt added) {
@@ -793,8 +772,8 @@ class _MatchingEntities extends Iterable<Entity> {
   }
 }
 
-// Buckets are append-only. Capture their count so a second traversal that
-// discovers more archetypes cannot restart an already exhausted iterator.
+// A nested traversal may discover new buckets. Freeze the count so an
+// exhausted iterator stays exhausted.
 final class _ViewIterator implements Iterator<Entity> {
   _ViewIterator(this._buckets) : _end = _buckets.length;
 

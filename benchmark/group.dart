@@ -3,7 +3,6 @@ import 'package:dentity/dentity.dart';
 import 'lifecycle.dart' show objectBatch;
 import 'runtime.dart' as runtime;
 
-/// Use the same movement kernel, counters and replacement pool as query2.
 final class _Grouped extends runtime.Movement {
   _Grouped(this.batch);
   final bool batch;

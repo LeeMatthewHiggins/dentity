@@ -84,7 +84,6 @@ class Movement extends EntitySystem {
   }
 }
 
-/// The allocation probe and timed run must exercise identical commands.
 final class NumericWorkload {
   NumericWorkload(this.advance, this.verify, this._motion, this.batch);
   final void Function(int tick) advance;
@@ -110,7 +109,6 @@ NumericWorkload prepareWorkload(int count, Movement motion,
             (slot % 53 + 1).toDouble(), (slot % 31 - 16).toDouble()),
       ]);
 
-  // The fixed marker has no velocity. It should never enter the system.
   final marker = world.createEntity([motion.position(-1, 0, 0)]);
   final population = motion.populate(count);
   final ids =
@@ -148,8 +146,7 @@ NumericWorkload prepareWorkload(int count, Movement motion,
         (actualY - y).abs() <= 1e-8;
   }
 
-  // Do not rely on asserts in AOT builds. Verify each slot independently of
-  // the concrete ID allocation/recycling policy and without timing checks.
+  // Check each slot outside the timed region. AOT builds omit asserts.
   void checkCounters(int ticks) {
     if (motion.visits != count * ticks ||
         world.frameCount != ticks ||
@@ -232,7 +229,6 @@ void run(List<String> args, Movement Function() system, String method) {
   final (counts, reverse) = switch (args) {
     [] => (full, false),
     ['--reverse'] => (full, true),
-    // One replacement per churn step, with the same validation as a full run.
     ['--smoke'] => (const [100], false),
     _ => throw ArgumentError('Usage: runtime [--reverse | --smoke]'),
   };

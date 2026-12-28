@@ -10,9 +10,8 @@ bool _canIndex<T extends Component>(SparseList<Component> store) {
       store is PackedVector2List;
 }
 
-// One optional index per matched archetype. Groups sharing a component share
-// the same dense column. A component object lives in its original ID slot,
-// so group creation never reorders ordinary views, packed data or public IDs.
+// Groups share aligned references per archetype. The ID-indexed columns
+// remain in place for ordered views and packed storage.
 final class _DenseRows {
   _DenseRows(this._manager, _Bucket bucket) {
     for (final id in bucket) {
@@ -48,8 +47,8 @@ final class _DenseRows {
     }
   }
 
-  // Swap the final row into the hole in every column. A slot is only in one
-  // bucket at a time, so all buckets can share a single reverse index.
+  // Swap the last row into the hole. Exclusive bucket membership lets
+  // all buckets share one reverse index.
   void remove(Entity id) {
     final offsets = _manager._denseOffsets!;
     final row = offsets[id];
@@ -63,7 +62,6 @@ final class _DenseRows {
     }
   }
 
-  // Replacing a component need not change the archetype.
   void refresh(Entity id) {
     final row = _manager._denseOffsets![id];
     for (final column in _columns) {

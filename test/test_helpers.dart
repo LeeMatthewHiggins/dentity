@@ -221,8 +221,6 @@ World createBasicExampleWorld({bool enableStats = false}) {
   return _createContiguousWorld(enableStats: enableStats);
 }
 
-//Dummy components for testing
-
 class OtherComponent1 extends OtherComponent {}
 
 class OtherComponent2 extends OtherComponent {}

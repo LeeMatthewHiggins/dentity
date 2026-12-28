@@ -2,7 +2,6 @@ import 'package:dentity/dentity.dart';
 
 import 'dentity_example.dart' show Position, Velocity;
 
-/// A delayed event can outlive a ship, or even the whole scene.
 void main() {
   final builder = WorldBuilder()
     ..register<Position>()

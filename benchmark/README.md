@@ -24,8 +24,7 @@ whole frame, including input, physics, rendering and presentation. The
 benchmarks below measure only the listed systems and structural changes.
 
 [Reproduce](#reproduce) · [Desktop data](results/ecs/desktop.jsonl) ·
-[Android probe](mobile/README.md) · [Allocation probe](ALLOCATIONS.md) ·
-[Earlier review](HISTORY.md)
+[Android probe](mobile/README.md) · [Allocation probe](ALLOCATIONS.md)
 
 ## Matching the workloads
 

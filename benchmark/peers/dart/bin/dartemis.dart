@@ -35,7 +35,6 @@ class _Movement extends EntitySystem {
 
   @override
   void processEntities(Iterable<Entity> entities) {
-    // Keep a reference to the ECS system view for post-step verification.
     members = entities;
     final dt = delta;
     for (final id in entities) {

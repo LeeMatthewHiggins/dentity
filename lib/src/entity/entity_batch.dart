@@ -82,8 +82,7 @@ extension BatchOnWorld on World {
   }
 }
 
-// Keep only a small lifetime cell in the manager. A live ID must not keep
-// a discarded batch or its original component instances alive after edits.
+// Keep only the slot so a live ID cannot retain a discarded batch.
 final class _BatchSlot {
   Entity? id;
 }

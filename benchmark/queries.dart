@@ -1,5 +1,4 @@
-// Damage simulation with the pre-typed API, typed queries and cached groups.
-// Keep the inputs and verification aligned with peers/entt/queries.cpp.
+// Keep workloads and checksums in sync with peers/entt/queries.cpp.
 import 'dart:convert';
 import 'dart:io';
 
@@ -81,8 +80,6 @@ class _Damage {
     visits++;
   }
 
-  // Use the original API with prebound columns. Do no type-map lookups in
-  // the loop and only inspect Disabled for the two cases with exclusions.
   void Function() _manual(World world, int width, bool filter) {
     final targets = world.committedView({
       Hull,

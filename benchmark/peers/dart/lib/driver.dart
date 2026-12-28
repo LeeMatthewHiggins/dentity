@@ -1,4 +1,3 @@
-// Match benchmark/runtime.dart while keeping peer dependencies isolated.
 import 'dart:convert';
 import 'dart:io';
 

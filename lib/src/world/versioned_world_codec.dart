@@ -81,8 +81,8 @@ final class VersionedWorldCodec {
     final world = createWorld();
     final manager = world.entityManager;
     _requireEmptyStage(world);
-    // Reserve actual slots rather than guessing IDs from the order on disk.
-    // Adding to pending entities lets listeners see fully decoded components.
+    // Reserve every ID before decoding so forward links resolve and creation
+    // listeners see the complete components.
     final keys = WorldSaveKeys._({
       for (final key in records.keys) key: world.createEntity(const []),
     });

@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'verify_results.dart';
 
-/// A result label, precompiled executable and expected workload method.
 final class NumericVariant {
   const NumericVariant(this.name, this.binary, this.method, [this.flag]);
   final String name;
@@ -41,7 +40,6 @@ Future<void> main(List<String> args) {
   ]);
 }
 
-/// Run sequentially. Emit the matrix only when both passes are complete.
 Future<void> compareNumeric(
     List<String> args, String script, List<NumericVariant> variants) async {
   if (args.length != 1) {

@@ -23,6 +23,7 @@ jobs:
       - run: dart pub get
       - name: Analyze the package, example, tests and benchmark
         run: |
+          dart analyze bin
           dart analyze lib
           dart analyze example
           dart analyze test
@@ -134,5 +135,5 @@ jobs:
             ${{ runner.temp }}/damage-*.jsonl
           if-no-files-found: warn
           retention-days: 7
-      - run: dart doc --output "$RUNNER_TEMP/api"
+      - run: dart doc --validate-links --output "$RUNNER_TEMP/api"
       - run: dart pub publish --dry-run

@@ -63,7 +63,6 @@ void main() {
   if (x != 5) throw StateError('Incorrect movement');
   print('Position after 250 ms is $x');
 
-  // Save position only. Omit transient components such as current velocity.
   final codec = WorldSerialiserJson(
     world,
     EntitySerialiserJson(world.entityManager, {Position: SavePosition()}),

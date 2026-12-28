@@ -1,4 +1,3 @@
-// Run separately from timing with the VM flags in ALLOCATIONS.md.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
