@@ -1,22 +1,19 @@
 import 'dart:convert';
 import 'dart:io';
 
-enum _Variant {
-  baseline('baseline', 'query2'),
-  packedFieldsOnly('packed-only', 'packedFields', '--fields'),
-  packedOnly('packed-only', 'packed'),
-  queues('queues', 'query2'),
-  optimizedObjects('optimized-objects', 'query2'),
-  combinedFields('combined', 'packedFields', '--fields'),
-  combined('combined', 'packed'),
-  enttView('entt', 'enttView'),
-  enttGroup('entt', 'enttGroup', '--group');
-
-  const _Variant(this.binary, this.method, [this.flag]);
+/// A result label, precompiled executable and expected workload method.
+final class NumericVariant {
+  const NumericVariant(this.name, this.binary, this.method, [this.flag]);
+  final String name;
   final String binary;
   final String method;
   final String? flag;
 }
+
+const enttVariants = [
+  NumericVariant('enttView', 'entt', 'enttView'),
+  NumericVariant('enttGroup', 'entt', 'enttGroup', '--group'),
+];
 
 // Reference checksums from results/ecs/desktop.jsonl, in forward order.
 const _cases = [
@@ -28,15 +25,29 @@ const _cases = [
   (100000, 'churn', 45278259992715),
 ];
 
+Future<void> main(List<String> args) {
+  return compareNumeric(args, 'numeric_compare.dart', const [
+    NumericVariant('baseline', 'baseline', 'query2'),
+    NumericVariant(
+        'packedFieldsOnly', 'packed-only', 'packedFields', '--fields'),
+    NumericVariant('packedOnly', 'packed-only', 'packed'),
+    NumericVariant('queues', 'queues', 'query2'),
+    NumericVariant('optimizedObjects', 'optimized-objects', 'query2'),
+    NumericVariant('combinedFields', 'combined', 'packedFields', '--fields'),
+    NumericVariant('combined', 'combined', 'packed'),
+    ...enttVariants,
+  ]);
+}
+
 /// Run sequentially. Emit the matrix only when both passes are complete.
-Future<void> main(List<String> args) async {
+Future<void> compareNumeric(
+    List<String> args, String script, List<NumericVariant> variants) async {
   if (args.length != 1) {
-    throw ArgumentError('Usage: numeric_compare.dart BIN_DIRECTORY');
+    throw ArgumentError('Usage: $script BIN_DIRECTORY');
   }
   final directory = Directory(args.single).absolute;
   final environment = <String, String>{};
   final output = StringBuffer();
-  const variants = _Variant.values;
   for (final reverse in [false, true]) {
     for (final variant in reverse ? variants.reversed : variants) {
       final flags = [
@@ -57,7 +68,7 @@ Future<void> main(List<String> args) async {
   stdout.write(output);
 }
 
-void _validate(List<String> lines, _Variant variant, bool reverse,
+void _validate(List<String> lines, NumericVariant variant, bool reverse,
     Map<String, String> environment, StringBuffer output) {
   final peer = variant.binary == 'entt';
   final cases = [

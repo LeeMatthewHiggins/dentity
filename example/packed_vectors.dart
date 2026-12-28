@@ -25,12 +25,14 @@ class Move extends System {
   }
 }
 
+World movementWorld(Move move) => (WorldBuilder()
+      ..register<Position>(storage: PackedVector2List<Position>.new)
+      ..register<Velocity>(storage: PackedVector2List<Velocity>.new))
+    .build(systems: [move]);
+
 void main() {
   final move = Move();
-  final world = (WorldBuilder()
-        ..register<Position>(storage: PackedVector2List<Position>.new)
-        ..register<Velocity>(storage: PackedVector2List<Velocity>.new))
-      .build(systems: [move]);
+  final world = movementWorld(move);
 
   final position = Position(10, 5);
   final ship = world.createEntity([position, Velocity(4, -2)]);

@@ -6,11 +6,14 @@ import 'dart:isolate';
 import 'allocations.dart' show measureAllocations, profileWorkers;
 import 'numeric.dart' show NumericWorkload, createWorkload;
 
-const _warmup = 20;
-const _samples = 20;
 const _stepUs = 8333;
 
-Future<void> main(List<String> args, [SendPort? observer]) async {
+Future<void> main(List<String> args, [SendPort? observer]) =>
+    profileChurn(args, observer, createWorkload);
+
+Future<void> profileChurn(List<String> args, SendPort? observer,
+    NumericWorkload Function(String, int) prepare,
+    {int warmup = 20, int samples = 20}) async {
   if (observer == null) {
     if (args.isEmpty ||
         args.first.startsWith('-') ||
@@ -27,18 +30,18 @@ Future<void> main(List<String> args, [SendPort? observer]) async {
 
   final count = int.parse(args[0]);
   final method = args[1];
-  final workload = createWorkload(method, count);
-  for (var tick = 0; tick < _warmup; tick++) {
+  final workload = prepare(method, count);
+  for (var tick = 0; tick < warmup; tick++) {
     workload.advance(tick);
   }
-  _verify(workload, count, _warmup);
+  _verify(workload, count, warmup);
   final allocation = await measureAllocations(
     observer,
     workload.advance,
-    firstTick: _warmup,
-    steps: _samples,
+    firstTick: warmup,
+    steps: samples,
   );
-  final checksum = _verify(workload, count, _warmup + _samples);
+  final checksum = _verify(workload, count, warmup + samples);
   stdout.writeln(jsonEncode({
     'mode': 'churnAllocations',
     'method': method,
@@ -48,8 +51,8 @@ Future<void> main(List<String> args, [SendPort? observer]) async {
     'movers': count,
     'replacedPerStep': workload.batch,
     'stepUs': _stepUs,
-    'warmup': _warmup,
-    'samples': _samples,
+    'warmup': warmup,
+    'samples': samples,
     'visits': workload.visits,
     'checksum': checksum,
     ...allocation,

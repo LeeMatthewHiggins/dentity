@@ -1,19 +1,27 @@
 #!/usr/bin/env bash
-# Run from the repository root after dart pub get. Only the scratch trees
-# below receive source overlays. Each uses the same movement harness.
+# Historical PR #11 to Dentity 2.0.0 comparison. Pin the harness and source
+# overlays together so newer lifecycle code cannot enter the old controls.
 set -euo pipefail
 baseline=c5330ab5616ab3ab1393c07eaf46f07e5f3bce34
+release=21abedd55f9091baed72051324ec47e0c8edf786
 out=$(mktemp -d)
 out=$(cd "$out" && pwd)
 echo "Building comparison in $out" >&2
+
+released="$out/release-src"
+mkdir "$released"
+git archive "$release" lib pubspec.yaml benchmark/peers/entt \
+  benchmark/{runtime,query,numeric,mixed,allocations,churn_allocations}.dart \
+  | tar -xf - -C "$released"
+(cd "$released" && dart pub get --offline >&2)
 
 prepare_tree() {
   local tree="$out/$1-src"
   mkdir -p "$tree/benchmark"
   git archive "$baseline" lib pubspec.yaml | tar -xf - -C "$tree"
-  cp benchmark/{runtime,query,mixed,allocations,churn_allocations}.dart "$tree/benchmark/"
+  cp "$released"/benchmark/{runtime,query,mixed,allocations,churn_allocations}.dart "$tree/benchmark/"
   # The ordinary probe needs no symbols from the packed implementation.
-  cp benchmark/query.dart "$tree/benchmark/numeric.dart"
+  cp "$released/benchmark/query.dart" "$tree/benchmark/numeric.dart"
   (cd "$tree" && dart pub get --offline >&2)
 }
 
@@ -30,10 +38,10 @@ queues="$out/queues-src"
 
 # The packed-only control adds just the packed store, its extension and
 # their library directives. The queue control needs typed links only.
-cp lib/src/component/packed_vector.dart "$packed/lib/src/component/"
-cp benchmark/numeric.dart "$packed/benchmark/"
-cp lib/src/component/component.dart "$queues/lib/src/component/"
-cp lib/src/entity/entity.dart "$queues/lib/src/entity/"
+cp "$released/lib/src/component/packed_vector.dart" "$packed/lib/src/component/"
+cp "$released/benchmark/numeric.dart" "$packed/benchmark/"
+cp "$released/lib/src/component/component.dart" "$queues/lib/src/component/"
+cp "$released/lib/src/entity/entity.dart" "$queues/lib/src/entity/"
 for tree in "$packed" "$queues"; do
   {
     echo "import 'dart:typed_data';"
@@ -49,10 +57,10 @@ done
 compile_case "$out/baseline-src" query baseline
 compile_case "$packed" numeric packed-only
 compile_case "$queues" query queues
-compile_case . query optimized-objects
-compile_case . numeric combined
+compile_case "$released" query optimized-objects
+compile_case "$released" numeric combined
 compile_case "$out/baseline-src" mixed baseline-mixed
-compile_case . mixed optimized-mixed
-entt=$(bash benchmark/peers/entt/build.sh "${DENTITY_ENTT_CACHE:-$out/entt-build}")
+compile_case "$released" mixed optimized-mixed
+entt=$(bash "$released/benchmark/peers/entt/build.sh" "${DENTITY_ENTT_CACHE:-$out/entt-build}")
 cp "$entt" "$out/entt"
 printf '%s\n' "$out"

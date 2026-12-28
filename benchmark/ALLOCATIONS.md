@@ -12,6 +12,9 @@ profile_dentity_allocations() {
 }
 ```
 
+Use the [lifecycle comparison](LIFECYCLE.md) for the 120-step warmup,
+100-step sampling window and separate class counts for reusable rows.
+
 ## Uniform 1% replacement
 
 The [churn probe](churn_allocations.dart) uses the same workload as the

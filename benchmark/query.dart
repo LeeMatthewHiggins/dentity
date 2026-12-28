@@ -6,11 +6,11 @@ export 'runtime.dart' show NumericWorkload;
 
 runtime.NumericWorkload createWorkload(String method, int movers) {
   if (method != 'query2') throw ArgumentError.value(method, 'method');
-  return runtime.prepareWorkload(movers, _QueryMovement());
+  return runtime.prepareWorkload(movers, QueryMovement());
 }
 
 // Keep the harness buildable on older revisions without Query2.
-class _QueryMovement extends runtime.Movement {
+class QueryMovement extends runtime.Movement {
   late final _query = world.query2<runtime.Position, runtime.Velocity>();
 
   @override
@@ -19,4 +19,4 @@ class _QueryMovement extends runtime.Movement {
   }
 }
 
-void main(List<String> args) => runtime.run(args, _QueryMovement.new, 'query2');
+void main(List<String> args) => runtime.run(args, QueryMovement.new, 'query2');

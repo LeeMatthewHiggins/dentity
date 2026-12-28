@@ -1,8 +1,9 @@
 # Dentity simulation benchmarks
 
-For the current checkout, see [packed movement, entity replacement and EnTT](NUMERIC.md).
-It measures storage, the bulk operation and queue changes separately and
-includes a fresh run of the previous implementation on the same machine.
+For the current checkout, see [bulk entity replacement and EnTT](LIFECYCLE.md).
+It compares ordinary creation, manual component reuse and reusable batches
+against Dentity 2.0.0. The [packed movement study](NUMERIC.md) covers the
+changes that led to 2.0.0.
 
 ## Previous implementation at `c5330ab`
 

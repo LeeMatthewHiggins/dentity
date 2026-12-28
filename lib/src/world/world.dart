@@ -10,6 +10,7 @@ import '../stats/stats.dart';
 part '../component/component.dart';
 part '../component/packed_vector.dart';
 part '../entity/entity.dart';
+part '../entity/entity_batch.dart';
 part '../entity/entity_view.dart';
 part '../entity/entity_ref.dart';
 part '../system.dart';

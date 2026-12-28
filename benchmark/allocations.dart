@@ -64,6 +64,21 @@ Future<Map<String, int>> _snapshot(
   return _totals(json['result'] as _Json);
 }
 
+// Diagnostic counts for the lifecycle benchmark. The VM service includes
+// compiler and profiler traffic in the aggregate totals.
+const _tracked = [
+  '_Spawn',
+  '_SpawnLayout',
+  '_BatchRow',
+  '_BatchSlot',
+  '_Point',
+  '_Speed',
+  'Position',
+  'Velocity',
+  '_List',
+  '_GrowableList',
+];
+
 Map<String, int> _totals(_Json profile) {
   final members = (profile['members'] as List).cast<_Json>();
   int sum(String field, [String? name]) => members
@@ -79,6 +94,7 @@ Map<String, int> _totals(_Json profile) {
         sum('bytesCurrent', '_List') + sum('bytesCurrent', '_GrowableList'),
     'tokenBytes': sum('bytesCurrent', 'EntityRef'),
     'tokens': sum('instancesCurrent', 'EntityRef'),
+    for (final name in _tracked) name: sum('instancesAccumulated', name),
   };
 }
 
@@ -106,7 +122,11 @@ Future<Map<String, num>> measureAllocations(
     advance(firstTick + i);
   }
   final end = await snapshot(observer, 'sample');
-  return _allocationDelta(start, end, steps);
+  return {
+    ..._allocationDelta(start, end, steps),
+    'warmHeapBytes': start['heapUsage']!,
+    for (final name in _tracked) 'instances:$name': end[name]! - start[name]!,
+  };
 }
 
 Map<String, num> _allocationDelta(

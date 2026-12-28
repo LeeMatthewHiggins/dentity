@@ -1,3 +1,9 @@
+## Unreleased
+
+- Add `World.entityBatch` to queue ranges of entities and reuse their component objects after deletion. Each row tracks its current ID and releases it on cancellation or removal.
+- Cache component columns for repeated layouts and reduce queue overhead for ordinary spawns. Retain the existing callbacks, ordering and entity reference rules.
+- Add a projectile example and a lifecycle benchmark covering Dentity 2.0.0, manual reuse, batches and EnTT.
+
 ## 2.0.0
 
 ### Upgrading from 1.x

@@ -46,6 +46,30 @@ class _Storage extends ComponentManager {
 }
 
 void main() {
+  test('batch reuse honors custom validation and duplicate writes', () {
+    final storage = _Storage();
+    final world = World(storage, EntityManager(storage), []);
+    final first = Position(1, 0);
+    final last = Position(2, 0);
+    final batch = world.entityBatch([
+      [first, last],
+    ]);
+    batch.spawn();
+    world.flushEntityQueues();
+    expect(storage.replacements, [(first, last)]);
+    expect(world.getComponent<Position>(batch[0]!), same(last));
+    batch.destroy();
+    world.flushEntityQueues();
+    storage.reject = true;
+    expect(() => batch.spawn(), throwsStateError);
+    expect(batch[0], isNull);
+    expect(world.hasPendingChanges, isFalse);
+    storage.reject = false;
+    batch.spawn();
+    world.flushEntityQueues();
+    expect(storage.replacements, [(first, last), (first, last)]);
+  });
+
   test('a validation callback cannot reserve the same slot twice', () {
     final storage = _Storage();
     final world = World(storage, EntityManager(storage), []);

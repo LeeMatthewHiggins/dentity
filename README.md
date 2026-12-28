@@ -20,7 +20,7 @@ set the dependency to `dentity: ^2.0.0` and read the
 
 ### Try the examples
 
-From a [source checkout](https://github.com/LeeMatthewHiggins/dentity/tree/v2.0.0),
+From a [source checkout](https://github.com/LeeMatthewHiggins/dentity),
 run `dart pub get` once, then pick an example.
 
 | Command | What it demonstrates |
@@ -28,6 +28,7 @@ run `dart pub get` once, then pick an example.
 | `dart run example/dentity_example.dart` | Move an entity and restore its position from JSON. |
 | `dart run example/safe_updates.dart` | Handle a delayed hit after an ID is reused or the scene resets. |
 | `dart run example/packed_vectors.dart` | Move a ship with packed vectors while a beacon stays still. |
+| `dart run example/reusable_batch.dart` | Recycle one projectile while a second keeps moving. Requires the new batch API in this checkout. |
 
 ## Move an entity
 
@@ -173,6 +174,42 @@ or mostly empty columns. Packed storage retains a numeric buffer alongside
 the objects, and individual field access costs more. See the
 [measurements and trade-offs](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/benchmark/NUMERIC.md).
 
+## Reuse projectiles with an entity batch
+
+**Available in this checkout after 2.0.0.** Build a batch when the same
+components will be used repeatedly. Each row holds the components for one
+entity. Keep the batch between frames. Use the world and two-dimensional types
+from the packed example above.
+
+```dart
+final shots = world.entityBatch([
+  [Position(0, 0), Velocity(8, 0)],
+  [Position(0, 0), Velocity(0, 4)],
+]);
+shots.spawn();
+world.flushEntityQueues();
+final first = world.ref(shots[0]!);
+
+shots.destroy(end: 1); // Leave the second shot alone.
+world.flushEntityQueues();
+final shotPosition = shots.componentsAt(0).first as Position;
+shotPosition.x = 12;
+shots.spawn(end: 1);
+world.flushEntityQueues();
+assert(world.resolve(first) == null);
+```
+
+`shots[i]` is null when the row is available. Wait for deletion to commit
+before resetting its fields. A new lifetime can reuse the ID and the
+component objects. Any direct references to the old components will see
+the new values. Keep an `EntityRef` for delayed work. Use ordinary
+`createEntity` when you need independent objects.
+
+The [runnable example](https://github.com/LeeMatthewHiggins/dentity/blob/main/example/reusable_batch.dart) uses packed vectors.
+The [lifecycle guide](https://github.com/LeeMatthewHiggins/dentity/blob/main/docs/lifecycle.md#reusable-rows) covers range errors,
+pending edits and callbacks. See the [measurements](https://github.com/LeeMatthewHiggins/dentity/blob/main/benchmark/LIFECYCLE.md)
+for the cost of keeping those rows in memory.
+
 ## When changes take effect
 
 - `createEntity` reserves an ID and snapshots the component list. It retains the supplied component objects. Use `cloneEntity` when you need copies and implement `clone` to copy any nested mutable data.
@@ -273,7 +310,7 @@ Pass `enableStats: true` to collect statistics. Otherwise `world.stats` is null.
 System timings are grouped by `System.name`. Override it to distinguish multiple systems of the same type. `totalEntitiesProcessed` counts the matching view size at entry to an `EntitySystem`. For a general `System` it counts the live world population, even if the system visits a smaller subset.
 
 From a source checkout, run `dart run benchmark/query.dart --smoke` to check visits, IDs and final
-positions. The [benchmark guide](https://github.com/LeeMatthewHiggins/dentity/blob/v2.0.0/benchmark/README.md) covers native builds,
+positions. The [benchmark guide](https://github.com/LeeMatthewHiggins/dentity/blob/main/benchmark/README.md) covers native builds,
 replacement of 1% of the population per step, mixed archetypes, allocation
 measurements, Android profiles and comparisons with three Dart libraries
 and C++ EnTT. Timings cover simulation work only.
