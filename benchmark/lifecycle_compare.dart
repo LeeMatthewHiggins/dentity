@@ -1,7 +1,5 @@
 import 'numeric_compare.dart' show NumericVariant, compareNumeric, enttVariants;
 
-/// Compare Dentity 2.0.0, ordinary creation, component reuse and batched
-/// replacement with the same workloads, checksums and EnTT controls.
 Future<void> main(List<String> args) {
   return compareNumeric(args, 'lifecycle_compare.dart', const [
     NumericVariant('baselineObjects', 'object-base', 'query2'),

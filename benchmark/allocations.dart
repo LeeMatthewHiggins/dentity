@@ -1,5 +1,3 @@
-// Run in the standalone Dart VM. The observer lives in another isolate group
-// so parsing the service's large JSON responses stays out of the measurements.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
@@ -10,8 +8,8 @@ import 'mixed.dart' show mixedCases, runMixed;
 
 typedef _Json = Map<String, dynamic>;
 
-/// A fresh isolate group per workload avoids carrying nursery pressure across
-/// cases. VM service HTTP responses are decoded in this separate group.
+/// Run each workload in a fresh isolate group so earlier allocations and
+/// VM service JSON decoding stay out of its heap measurements.
 Future<void> profileWorkers(Iterable<List<String>> workers) async {
   final server =
       await Service.controlWebServer(enable: true, silenceOutput: true);

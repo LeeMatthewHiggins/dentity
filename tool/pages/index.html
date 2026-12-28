@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dentity · Games and examples</title>
+  <meta name="description" content="Play Asteroids, benchmark four game simulations and run Dart ECS examples with WebAssembly in your browser.">
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="./">Dentity</a>
+    <nav aria-label="Resources">
+      <a href="#examples">Examples</a>
+      <a href="https://pub.dev/packages/dentity">pub.dev ↗</a>
+      <a href="https://github.com/LeeMatthewHiggins/dentity">GitHub ↗</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Dentity in action</h1>
+    <p>Explore a Dart entity component system in two Flutter apps and five runnable examples.</p>
+    <div class="apps">
+      <article>
+        <a class="preview" href="asteroids/" aria-label="Play Asteroids">
+          <img src="images/asteroids.png" width="1200" height="750" alt="A ship weaving between asteroids">
+        </a>
+        <h2>Asteroids</h2>
+        <p>Steer with <kbd>←</kbd> <kbd>→</kbd>, thrust with <kbd>↑</kbd> and fire with <kbd>Space</kbd>. Press <kbd>Enter</kbd> to restart after game over.</p>
+        <div class="bar">
+          <a class="action" href="asteroids/">Play Asteroids →</a>
+          <a href="https://github.com/LeeMatthewHiggins/dentity/tree/main/asteroids_app">Source ↗</a>
+        </div>
+      </article>
+      <article>
+        <a class="preview" href="benchmark/" aria-label="Open ECS profiler">
+          <img src="images/benchmark.png" width="1200" height="750" alt="ECS profiler showing the results of four game simulations">
+        </a>
+        <h2>ECS profiler</h2>
+        <p>Choose <strong>Run All Benchmarks</strong> to time four simulations. Save a baseline and compare runs on the same device and browser.</p>
+        <div class="bar">
+          <a class="action" href="benchmark/">Open profiler →</a>
+          <a href="https://github.com/LeeMatthewHiggins/dentity/tree/main/benchmark_app">Source ↗</a>
+        </div>
+      </article>
+    </div>
+    <section id="examples">
+      <h2>Dart examples</h2>
+      <p>Choose a program to run it locally and inspect its source and output.</p>
+      {{examples}}
+    </section>
+  </main>
+  <footer>
+    Built from the <a href="https://github.com/LeeMatthewHiggins/dentity/tree/main">main branch</a>
+    with WebAssembly and a JavaScript fallback for older browsers.
+  </footer>
+</body>
+</html>

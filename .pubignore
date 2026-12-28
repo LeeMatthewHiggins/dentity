@@ -2,4 +2,10 @@ asteroids_app/
 benchmark_app/
 .github/
 docs/
+skills/
+AGENTS.md
+tool/build_pages.dart
+tool/pages/
 benchmark/
+build/
+doc/api/

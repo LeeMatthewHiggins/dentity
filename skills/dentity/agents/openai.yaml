@@ -1,0 +1,4 @@
+interface:
+  display_name: "Dentity"
+  short_description: "Build and test Dart and Flutter systems with Dentity"
+  default_prompt: "Use $dentity to build and test a movement system that leaves stationary entities untouched."

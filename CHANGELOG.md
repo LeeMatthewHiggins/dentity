@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Add the Dentity CLI for generating Dart movement systems and checking object and packed storage with the same workload.
+- Run the five Dart examples, Asteroids and the Flutter profiler in the WebAssembly gallery.
+
 - Add ordered `query3` through `query6` and an `exclude` filter on world views, typed queries and packed pairs. Existing `query2` calls keep their order and flush behavior.
 - Add optional `group2` through `group6` for aligned component references. Group callbacks may visit entities in a different order after removal.
 - Add `trackChanges`, `markChanged` and `patch` for incremental rendering. See `example/damage.dart` and the query benchmarks.

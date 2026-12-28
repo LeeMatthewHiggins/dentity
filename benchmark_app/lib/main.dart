@@ -72,7 +72,7 @@ class BenchmarkScreenState extends State<BenchmarkScreen> {
   final int _totalBenchmarks = 4;
   BenchmarkBaseline? _baseline;
   BenchmarkComparison? _comparison;
-  bool _useIsolate = true;
+  bool _useIsolate = !kIsWeb;
 
   @override
   void initState() {
@@ -314,7 +314,9 @@ class BenchmarkScreenState extends State<BenchmarkScreen> {
                       children: [
                         Text('Realistic ECS Benchmarks', style: Theme.of(context).textTheme.titleLarge),
                         const SizedBox(height: 8),
-                        const Text('Testing with production-quality systems and realistic game scenarios'),
+                        const Text(kIsWeb
+                            ? 'Four simulations run on this tab. It may pause briefly during each test.'
+                            : 'Compare four game simulations on this device.'),
                         const SizedBox(height: 16),
                         Row(
                           children: [
@@ -327,16 +329,18 @@ class BenchmarkScreenState extends State<BenchmarkScreen> {
                                 label: Text(_isRunning ? 'Running Benchmarks...' : 'Run All Benchmarks'),
                               ),
                             ),
-                            const SizedBox(width: 16),
-                            FilterChip(
-                              label: const Text('Use Isolate'),
-                              selected: _useIsolate,
-                              onSelected: _isRunning ? null : (value) {
-                                setState(() {
-                                  _useIsolate = value;
-                                });
-                              },
-                            ),
+                            if (!kIsWeb) ...[
+                              const SizedBox(width: 16),
+                              FilterChip(
+                                label: const Text('Use Isolate'),
+                                selected: _useIsolate,
+                                onSelected: _isRunning ? null : (value) {
+                                  setState(() {
+                                    _useIsolate = value;
+                                  });
+                                },
+                              ),
+                            ],
                           ],
                         ),
                         if (_isRunning) ...[

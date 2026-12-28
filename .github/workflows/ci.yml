@@ -23,6 +23,7 @@ jobs:
       - run: dart pub get
       - name: Analyze the package, example, tests and benchmark
         run: |
+          dart analyze bin
           dart analyze lib
           dart analyze example
           dart analyze test

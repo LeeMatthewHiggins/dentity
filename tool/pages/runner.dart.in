@@ -1,0 +1,55 @@
+import 'dart:async';
+
+import 'package:web/web.dart' as web;
+
+import 'damage.dart' as damage;
+import 'dentity_example.dart' as movement;
+import 'packed_vectors.dart' as packed;
+import 'reusable_batch.dart' as projectiles;
+import 'safe_updates.dart' as updates;
+
+const examples = {
+  'dentity_example': movement.main,
+  'safe_updates': updates.main,
+  'damage': damage.main,
+  'packed_vectors': packed.main,
+  'reusable_batch': projectiles.main,
+};
+
+web.Element element(String id) => web.document.getElementById(id)!;
+
+void main() {
+  final requested = Uri.base.queryParameters['example'];
+  final name =
+      examples.containsKey(requested) ? requested! : examples.keys.first;
+  final link = element('link-$name');
+  link.setAttribute('aria-current', 'page');
+  web.document.title = '${link.textContent} · Dentity';
+  element(name).removeAttribute('hidden');
+  const wasm = bool.fromEnvironment('dart.tool.dart2wasm');
+  element('runtime').textContent = wasm ? 'WebAssembly' : 'JavaScript fallback';
+  var runs = 0;
+  void runExample() => run(examples[name]!, ++runs);
+  element('run')
+    ..removeAttribute('disabled')
+    ..onClick.listen((_) => runExample());
+  runExample();
+}
+
+void run(void Function() example, int number) {
+  final buffer = StringBuffer();
+  final status = element('status');
+  try {
+    runZoned(
+      example,
+      zoneSpecification: ZoneSpecification(
+        print: (_, _, _, line) => buffer.writeln(line),
+      ),
+    );
+    status.textContent = 'Run $number complete';
+  } catch (error) {
+    status.textContent = 'Run $number failed';
+    buffer.writeln(error);
+  }
+  element('output').textContent = buffer.toString();
+}

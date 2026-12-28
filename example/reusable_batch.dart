@@ -2,7 +2,6 @@ import 'package:dentity/dentity.dart';
 
 import 'packed_vectors.dart' show movementWorld, Move, Position, Velocity;
 
-/// Fire two projectiles, then reuse the first row while the second flies on.
 void main() {
   final move = Move();
   final world = movementWorld(move);
@@ -29,7 +28,6 @@ void main() {
   shots.spawn(end: 1);
   world.process(delta: step);
 
-  // A delayed hit on the old shot cannot target the new one.
   final replacement = world.getComponent<Position>(shots[0]!)!;
   final continuing = world.getComponent<Position>(shots[1]!)!;
   if (world.resolve(firstShot) != null ||

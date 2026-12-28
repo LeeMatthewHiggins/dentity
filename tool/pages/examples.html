@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dentity · Dart examples</title>
+  <link rel="icon" type="image/svg+xml" href="../logo.svg">
+  <link rel="stylesheet" href="../style.css">
+  <script src="main.dart.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="../">Dentity</a>
+    <a href="../#examples">← All examples</a>
+  </header>
+  <main>
+    <nav class="menu" aria-label="Dart examples">{{menu}}</nav>
+    <div class="workbench">
+      <aside>
+        <div class="bar">
+          <h2>Output</h2>
+          <button class="action" id="run" type="button" disabled>Run again ↻</button>
+        </div>
+        <noscript>Enable JavaScript to load the example runner.</noscript>
+        <pre id="output" aria-live="polite">Loading example…</pre>
+        <div class="bar"><span id="status" role="status"></span><span id="runtime"></span></div>
+      </aside>
+      {{sources}}
+    </div>
+  </main>
+</body>
+</html>

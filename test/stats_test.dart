@@ -174,7 +174,6 @@ void main() {
       world.stats!.reset();
 
       expect(world.stats!.entities.totalCreated, equals(0));
-      // Reset the measurement window without losing the five live entities.
       expect(world.stats!.entities.activeCount, equals(5));
       expect(world.stats!.frameCount, equals(0));
     });

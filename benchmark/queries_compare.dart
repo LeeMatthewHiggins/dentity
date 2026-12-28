@@ -151,8 +151,6 @@ void _report(List<String> paths) {
   }
 }
 
-// Run sequentially, reversing both program order and workload order.
-// Emit the matrix only once all signatures and metadata have been verified.
 Future<void> main(List<String> args) async {
   if (args.length >= 2 && args.first == '--report') {
     _report(args.sublist(1));

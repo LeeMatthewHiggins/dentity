@@ -132,9 +132,7 @@ void main() {
         'Test system does not fail with no entities',
         () {
           final world = createBasicExampleWorld();
-          // No entities created
           world.process();
-          // No assertions needed, just ensuring no exceptions are thrown
         },
       );
 
@@ -152,7 +150,6 @@ void main() {
           world.destroyEntity(entity);
           world.process();
 
-          // Ensure the entity is removed
           final position = world.getComponent<Position>(entity);
           expect(position, isNull);
         },

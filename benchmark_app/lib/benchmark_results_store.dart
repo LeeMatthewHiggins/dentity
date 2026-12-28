@@ -242,7 +242,7 @@ class BenchmarkResultsStore {
         await file.delete();
       }
     } catch (e) {
-      // Ignore errors
+      // Clearing the local baseline is best effort.
     }
   }
 }

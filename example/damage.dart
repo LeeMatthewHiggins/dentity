@@ -75,9 +75,9 @@ void main() {
       print('Refresh health bars $updates');
     }
 
-    step([85]); // Only the first ship took damage.
+    step([85]);
     world.removeComponents(scout, [Invulnerable]);
-    step([70, 85]); // The bound query now includes both.
+    step([70, 85]);
     world.patch<Hull>(ship, (hull) => hull.hp += 10);
     world.destroyEntity(scout);
     world.flushEntityQueues();

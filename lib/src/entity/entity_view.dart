@@ -34,7 +34,6 @@ class EntityView extends Iterable<Entity> {
   Iterable<Entity> get _entities =>
       _source ??= _entityManager.getEntitiesMatching(archetype);
 
-  // A subclass may implement a narrower iterator than its underlying view.
   Iterable<Entity> get _queryRows =>
       runtimeType == EntityView ? _entities : this;
 
