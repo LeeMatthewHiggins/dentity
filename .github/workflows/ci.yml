@@ -135,5 +135,5 @@ jobs:
             ${{ runner.temp }}/damage-*.jsonl
           if-no-files-found: warn
           retention-days: 7
-      - run: dart doc --output "$RUNNER_TEMP/api"
+      - run: dart doc --validate-links --output "$RUNNER_TEMP/api"
       - run: dart pub publish --dry-run
